@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '2';
+const VERSION = '3';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,9 +34,10 @@ const PLAN = [
   ['HPV เข็ม 1', 'ป.5', true], ['HPV เข็ม 2', 'หลังเข็ม 1 อย่างน้อย 6 เดือน', true], ['คอตีบ-บาดทะยัก (dT)', 'ป.6', true]
 ];
 const EXTRA_VACCINES = ['ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
-const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ['contact1', 'ติดต่อฉุกเฉิน 1'], ['contact2', 'ติดต่อฉุกเฉิน 2']];
+const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ...[1, 2].flatMap(n => [[`contact${n}Name`, `ผู้ติดต่อฉุกเฉิน ${n} — ชื่อ`], [`contact${n}Rel`, 'ความสัมพันธ์', 'rel'], [`contact${n}`, 'เบอร์โทร', 'tel']])];
+const RELATIONS = ['พ่อ', 'แม่', 'ปู่', 'ย่า', 'ตา', 'ยาย', 'ลุง', 'ป้า', 'น้า', 'อา', 'พี่', 'ครู'];
 
-const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', medType: '', editing: null, prefill: null, busy: false, shown: 10 };
+const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', medType: '', log: 'size', dirty: false, synced: null, editing: null, prefill: null, busy: false, shown: 10 };
 const theme = () => store.get('theme') === 'blue' ? 'blue' : 'pink';
 function applyTheme() {
   document.documentElement.dataset.theme = theme();
@@ -49,7 +50,7 @@ async function api(action, body = {}) {
   if (!out.ok) throw new Error(out.error);
   // แอปอื่นของเจ้าของ (เช่น Car Log) อยู่โดเมนเดียวกันและตอบรูปแบบคล้ายกัน ต้องไม่รับข้อมูลผิดแอป
   if (!out.data?.profile || !Array.isArray(out.data.growth)) throw new Error('ลิงก์นี้ไม่ใช่ Web app ของ BamBam (อาจเป็นลิงก์ของแอปอื่น)');
-  S.data = out.data; store.set('data', out.data);
+  S.data = out.data; store.set('data', out.data); S.synced = new Date();
   return out;
 }
 const rows = kind => [...(S.data[kind] || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
@@ -72,6 +73,8 @@ function field(f, v) {
     return `${lab}<select id="${id}">${v ? '' : '<option value="">— เลือก —</option>'}${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}<option>${OTHER}</option></select><input id="${id}_o" hidden placeholder="พิมพ์เอง" maxlength="100" style="margin-top:6px">`;
   }
   if (type === 'textarea') return `${lab}<textarea id="${id}" rows="2">${esc(v)}</textarea>`;
+  if (type === 'tel') return `${lab}<input type="tel" id="${id}" value="${esc(v)}">`;
+  if (type === 'rel') return `${lab}<input id="${id}" list="relations" value="${esc(v)}" placeholder="เลือกหรือพิมพ์เอง"><datalist id="relations">${RELATIONS.map(r => `<option value="${r}">`).join('')}</datalist>`;
   if (type === 'date') return `${lab}<input type="date" id="${id}" value="${esc(v)}">`;
   return `${lab}<input id="${id}" ${type === 'number' ? 'inputmode="decimal" class="big"' : ''} value="${esc(v)}">`;
 }
@@ -212,7 +215,7 @@ function viewHome() {
   $('#view').innerHTML = `${tiles()}
     ${s.h ? `<div class="hint" style="margin:-4px 4px 10px">วัดส่วนสูงล่าสุด ${th(s.h.date)}${s.vel ? ` · แนวโน้มสูงขึ้น ${nf(s.vel.cm, 1)} ซม./ปี (จาก ${s.vel.n} ครั้งตั้งแต่ ${th(s.vel.from)})` : ''}</div>` : ''}
     ${al.length ? `<div class="card"><h2>⏰ เตือน</h2><ul>${al.map(a => `<li class="tap" tabindex="0" role="button" data-go="${a.tab}"><span>${esc(a.text)}</span><span><span class="tag ${a.cls}">${esc(a.tag)}</span></span></li>`).join('')}</ul></div>` : ''}
-    <div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizes.length ? sizeGrid(sizes) : '<div class="hint">ยังไม่มีขนาด — เพิ่มครั้งแรกแล้วจะเห็นตรงนี้ทันที</div>'}<button type="button" class="link" data-go="size">＋ เพิ่มขนาด</button></div>`;
+    <div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizes.length ? sizeGrid(sizes) : '<div class="hint">ยังไม่มีขนาด — เพิ่มครั้งแรกแล้วจะเห็นตรงนี้ทันที</div>'}<button type="button" class="link" data-go="size" data-log-to="size">＋ เพิ่มขนาด</button></div>`;
 }
 
 const UNITS = { height: 'ซม.', weight: 'กก.', bmi: 'BMI', head: 'ซม.' };
@@ -284,7 +287,15 @@ function viewVaccine() {
 function sos() {
   const p = S.data.profile;
   const tel = s => esc(s).replace(/0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}/g, m => `<a href="tel:${m.replace(/[- ]/g, '')}">${m}</a>`);
-  return `<div class="card sos"><h2>🆘 ข้อมูลฉุกเฉิน</h2><dl>${PROFILE.map(([k, n]) => `<dt>${n}</dt><dd>${k === 'birth' ? th(p[k]) : p[k] ? tel(p[k]) : '<span style="font-weight:400;color:var(--mute)">ยังไม่ได้ใส่</span>'}</dd>`).join('')}</dl><button type="button" class="link" data-go="settings">แก้ไขข้อมูล</button></div>`;
+  const none = '<span style="font-weight:400;color:var(--mute)">ยังไม่ได้ใส่</span>';
+  const item = (label, html) => `<dt>${label}</dt><dd>${html || none}</dd>`;
+  const basic = PROFILE.filter(([k]) => !k.startsWith('contact')).map(([k, n]) => item(n, k === 'birth' ? th(p[k]) : p[k] ? tel(p[k]) : ''));
+  const contacts = [1, 2].map(n => {
+    const name = p[`contact${n}Name`], rel = p[`contact${n}Rel`], phone = p[`contact${n}`];
+    const who = [name ? esc(name) : '', rel ? `(${esc(rel)})` : ''].filter(Boolean).join(' ');
+    return item(`ติดต่อฉุกเฉิน ${n}`, [who, phone ? tel(phone) : ''].filter(Boolean).join('<br>'));
+  });
+  return `<div class="card sos"><h2>🆘 ข้อมูลฉุกเฉิน</h2><dl>${[...basic, ...contacts].join('')}</dl><button type="button" class="link" data-go="settings">แก้ไขข้อมูล</button></div>`;
 }
 function viewHealth() {
   const all = rows('medical'), types = uniq(all.map(r => r.type));
@@ -296,13 +307,15 @@ function viewHealth() {
 }
 
 function viewSize() {
-  const sizes = latestSizes(), sizeForm = formHtml('size'), noteForm = formHtml('note');
-  if (S.editing) { $('#view').innerHTML = S.editing.kind === 'size' ? sizeForm : noteForm; return; }
-  const noteOpen = S.prefill?.kind === 'note';
-  $('#view').innerHTML = `${sizes.length ? `<div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizeGrid(sizes)}<div class="hint">สีเหลือง = บันทึกเกิน 6 เดือนแล้ว</div></div>` : ''}
-    ${sizeForm}${history('size', rows('size'), r => [`${esc(r.category)}: <b>${esc(r.size)}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}
-    <div class="card"><details ${noteOpen ? 'open' : ''}><summary>📝 บันทึกอื่นๆ (${rows('note').length})</summary>${noteForm.replace('class="card"', '')}</details></div>
-    ${rows('note').length ? history('note', rows('note'), r => [`${esc(r.title || r.detail)}<small>${esc([r.category, r.title ? r.detail : ''].filter(Boolean).join(' · '))}</small>`, th(r.date)]) : ''}`;
+  if (S.editing) { $('#view').innerHTML = formHtml(S.editing.kind); return; }
+  if (S.prefill) S.log = S.prefill.kind;
+  const sizes = latestSizes(), notes = rows('note');
+  const seg = `<div class="seg">${[['size', '👕 ขนาด'], ['note', '📝 เรื่องอื่นๆ']].map(([v, n]) => `<button type="button" data-log="${v}" aria-pressed="${S.log === v}">${n} (${rows(v).length})</button>`).join('')}</div>`;
+  const body = S.log === 'size'
+    ? `${sizes.length ? `<div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizeGrid(sizes)}<div class="hint">สีเหลือง = บันทึกเกิน 6 เดือนแล้ว</div></div>` : ''}
+      ${formHtml('size')}${history('size', rows('size'), r => [`${esc(r.category)}: <b>${esc(r.size)}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`
+    : `${formHtml('note')}${history('note', notes, r => [`${esc(r.title || r.detail)}<small>${esc([r.category, r.title ? r.detail : ''].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`;
+  $('#view').innerHTML = seg + body;
 }
 
 function csv() {
@@ -321,7 +334,7 @@ function viewSettings() {
   $('#view').innerHTML = `<div class="card"><h2>🎨 ธีม</h2><div class="seg"><button type="button" data-theme-set="pink" aria-pressed="${theme() === 'pink'}">🌸 ชมพู</button><button type="button" data-theme-set="blue" aria-pressed="${theme() === 'blue'}">🐬 ฟ้า</button></div></div>
     <form class="card" id="pf"><h2>ข้อมูลของน้อง</h2>${PROFILE.map(([k, n, type]) => field([k, n, type], p[k] ?? '')).join('')}<button class="primary">บันทึก</button></form>
     <div class="card"><h2>ข้อมูล</h2><div class="row"><button type="button" id="reload">โหลดใหม่</button><button type="button" id="export">สำรองเป็น CSV</button></div>
-    <button type="button" class="link" id="logout">ตัดการเชื่อมต่อเครื่องนี้</button><div class="hint">เวอร์ชัน ${VERSION}</div></div>`;
+    <button type="button" class="link" id="logout">ตัดการเชื่อมต่อเครื่องนี้</button><div class="hint">${S.synced ? `ซิงก์ล่าสุด ${S.synced.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น. · ` : ''}เวอร์ชัน ${VERSION}</div></div>`;
   $$('[data-theme-set]').forEach(b => b.onclick = () => { store.set('theme', b.dataset.themeSet); applyTheme(); viewSettings(); });
   $('#pf').onsubmit = async e => {
     e.preventDefault();
@@ -364,10 +377,11 @@ function header() {
   if ($('#avatar').src !== photo) { $('#avatar').src = photo; $('#touch').href = photo; }
 }
 function render() {
+  S.dirty = false;
   const ready = S.cfg && S.data;
   header();
   $('#gear').hidden = !ready;
-  $('#nav').innerHTML = !ready ? '' : [['home', '🏠', 'หน้าแรก'], ['growth', '📏', 'เติบโต'], ['vaccine', '💉', 'วัคซีน'], ['health', '🏥', 'สุขภาพ'], ['size', '👕', 'ขนาด']].map(([k, i, n]) => `<button type="button" data-go="${k}" aria-pressed="${S.tab === k}"><i>${i}</i>${n}</button>`).join('');
+  $('#nav').innerHTML = !ready ? '' : [['home', '🏠', 'หน้าแรก'], ['growth', '📏', 'เติบโต'], ['vaccine', '💉', 'วัคซีน'], ['health', '🏥', 'สุขภาพ'], ['size', '📝', 'บันทึก']].map(([k, i, n]) => `<button type="button" data-go="${k}" aria-pressed="${S.tab === k}"><i>${i}</i>${n}</button>`).join('');
   if (!S.cfg) return setup();
   if (!S.data) { $('#view').innerHTML = '<div class="card">กำลังโหลดข้อมูล…</div>'; return; }
   if (!birth()) { viewSettings(); return; }
@@ -376,19 +390,20 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-plan],[data-size],[data-tip],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
   if (t.id === 'themeBtn') { store.set('theme', theme() === 'pink' ? 'blue' : 'pink'); applyTheme(); if (S.tab === 'settings') redraw(); }
   else if (!S.cfg || !S.data) return;
   else if (t.id === 'gear') go('settings');
-  else if (d.go) go(d.go);
+  else if (d.go) { if (d.logTo) S.log = d.logTo; go(d.go); }
   else if (d.edit) { S.editing = { kind: d.edit, row: S.data[d.edit].find(r => r.id === d.id) }; render(); scrollTo(0, 0); }
   else if (d.metric) { S.metric = d.metric; redraw(); }
   else if (d.range) { S.range = d.range; redraw(); }
   else if (d.view) { S.view = d.view; redraw(); }
   else if (d.med !== undefined) { S.medType = d.med; redraw(); }
+  else if (d.log) { S.log = d.log; S.prefill = null; S.shown = 10; redraw(); }
   else if (d.plan) { S.prefill = { kind: 'vaccine', row: { vaccine: d.plan, date: today() } }; render(); $('#form').scrollIntoView(); }
   else if (d.size) {
     const last = latestSizes().find(r => r.category === d.size);
@@ -403,11 +418,17 @@ async function refresh(say) {
   if (!S.cfg) return;
   try {
     await api('load');
-    // ไม่วาดทับฟอร์มที่กำลังพิมพ์อยู่
-    if (say || !document.activeElement?.matches('input,textarea,select')) render();
+    // ไม่วาดทับฟอร์มที่พิมพ์ค้างอยู่
+    if (say || !(S.dirty || document.activeElement?.matches('input,textarea,select'))) render();
+    else header();
     if (say) toast('โหลดข้อมูลล่าสุดแล้ว');
   } catch (e) { toast('ออฟไลน์ — แสดงข้อมูลที่เก็บไว้ในเครื่อง'); }
 }
+
+document.addEventListener('input', () => { S.dirty = true; });
+// ซิงก์ข้ามเครื่อง: ดึงข้อมูลใหม่เมื่อสลับกลับมาที่แอปหรือเน็ตกลับมา
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.busy && Date.now() - (S.synced || 0) > 10000) refresh(); });
+addEventListener('online', () => refresh());
 
 applyTheme();
 render();
