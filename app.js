@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '15';
+const VERSION = '16';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -145,6 +145,8 @@ function bindForm() {
   };
   form.onsubmit = e => {
     e.preventDefault();
+    const long = tooLong(FORMS[kind]());
+    if (long) return toast(long);
     const row = { id: rid };
     if (kind === 'growth') row.head = old?.head ?? '';
     for (const [name, , type] of FORMS[kind]()) {
@@ -174,6 +176,25 @@ function history(kind, list, line) {
   const items = [...list].reverse().slice(0, S.shown);
   return `<div class="card"><h2>ประวัติ (${list.length})</h2><div class="hint">แตะเพื่อแก้ไขหรือลบ</div><ul>${items.map(r => { const [a, b] = line(r); return `<li class="tap" tabindex="0" role="button" data-edit="${kind}" data-id="${esc(r.id)}"><span>${a}</span><span>${b}</span></li>`; }).join('')}</ul>${list.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : ''}</div>`;
 }
+
+const MAX_TEXT = 1000;
+function tooLong(fields) {
+  for (const [name, label] of fields) {
+    const n = $('#f_' + name)?.value.trim().length || 0;
+    if (n > MAX_TEXT) return `ยังไม่บันทึก: "${label}" ยาว ${nf(n)} ตัวอักษร เกิน ${nf(MAX_TEXT)}`;
+  }
+  return '';
+}
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el.matches('input[id^=f_]:not([type=date]),textarea[id^=f_]')) return;
+  const n = el.value.trim().length;
+  let c = el.nextElementSibling?.classList.contains('count') ? el.nextElementSibling : null;
+  if (n <= MAX_TEXT - 100) return c?.remove();
+  if (!c) { c = document.createElement('div'); el.after(c); }
+  c.className = `count${n > MAX_TEXT ? ' over' : ''}`;
+  c.textContent = `${nf(n)} / ${nf(MAX_TEXT)} ตัวอักษร`;
+});
 
 /* ---------- เตือน ---------- */
 function reminders() {
@@ -430,6 +451,8 @@ function viewSettings() {
   $$('[data-theme-set]').forEach(b => b.onclick = () => { store.set('theme', b.dataset.themeSet); applyTheme(); viewSettings(); });
   $('#pf').onsubmit = async e => {
     e.preventDefault();
+    const long = tooLong(PROFILE);
+    if (long) return toast(long);
     const profile = {};
     for (const [k] of PROFILE) profile[k] = $('#f_' + k).value.trim();
     if (!profile.birth) return toast('ใส่วันเกิด');
@@ -525,6 +548,8 @@ function viewIns() {
   let slot = old?.n;
   f.onsubmit = e => {
     e.preventDefault();
+    const long = tooLong(INS_FIELDS());
+    if (long) return toast(long);
     const row = {};
     for (const [name, , type] of INS_FIELDS()) {
       let v = $('#f_' + name).value.trim();
