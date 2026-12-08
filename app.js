@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '6';
+const VERSION = '7';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,7 +72,7 @@ function toast(msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => { t.hidden = true; }, 4000);
 }
-function go(tab) { S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
+function go(tab) { S.ins = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
 
 /* ---------- ฟอร์มกลาง: เพิ่ม/แก้/ลบ ใช้ร่วมกันทุกประเภท ---------- */
 function field(f, v) {
@@ -167,6 +167,13 @@ function reminders() {
       const done = rows(kind).some(x => x.id !== r.id && x.date >= r.next && (kind === 'vaccine' || x.type === r.type));
       if (done || left < -60 || left > SOON_DAYS) continue;
       out.push({ cls: left < 0 ? 'over' : 'soon', text: label(r), tag: left < 0 ? `เลยนัด ${-left} วัน` : left === 0 ? 'วันนี้' : `อีก ${left} วัน`, tab: kind === 'vaccine' ? 'vaccine' : 'health' });
+    }
+  }
+  for (const x of policies()) {
+    for (const [date, what] of [[x.due, 'จ่ายเบี้ยประกัน'], [x.end, 'ประกันหมดอายุ']]) {
+      if (!date || Calc.days(t, date) > SOON_DAYS) continue;
+      const [cls, tag] = dueTag(date);
+      out.push({ cls, tag, text: `${what} ${x.company}`, tab: 'ins' });
     }
   }
   for (const u of upcoming()) {
@@ -409,6 +416,104 @@ function viewSettings() {
   };
 }
 
+/* ---------- ประกันสุขภาพ ---------- */
+// เก็บในแท็บ ข้อมูลส่วนตัว เป็น key ins{n}_{ช่อง} จึงไม่ต้องแก้ Apps Script / Deploy ใหม่
+const INS_LIMITS = [['total', 'วงเงินคุ้มครองรวม'], ['room', 'ค่าห้อง + อาหาร ต่อวัน'], ['ipd', 'ผู้ป่วยใน (IPD)'], ['opd', 'ผู้ป่วยนอก (OPD)'], ['surgery', 'ค่าผ่าตัด'], ['accident', 'อุบัติเหตุ'], ['critical', 'โรคร้ายแรง'], ['dental', 'ทันตกรรม']];
+const FREQ = { 'รายปี': 12, 'ราย 6 เดือน': 6, 'ราย 3 เดือน': 3, 'รายเดือน': 1 };
+const INS_FIELDS = () => [['company', 'บริษัทประกัน'], ['plan', 'แผน / ชื่อกรมธรรม์'], ['policy', 'เลขกรมธรรม์'],
+  ...INS_LIMITS.map(([k, n]) => [k, `${n} (บาท)`]), ['limitOther', 'วงเงินส่วนอื่นๆ', 'textarea'],
+  ['premium', 'เบี้ยประกันต่องวด (บาท)'], ['freq', 'งวดการจ่าย', 'select', Object.keys(FREQ)], ['due', 'กำหนดจ่ายครั้งถัดไป', 'date'], ['end', 'วันสิ้นสุดความคุ้มครอง', 'date'],
+  ['agent', 'ตัวแทน (ชื่อ)'], ['agentTel', 'เบอร์ตัวแทน', 'tel'], ['hotline', 'เบอร์บริษัท / สายด่วน', 'tel'], ['note', 'อื่นๆ (ข้อยกเว้น, ระยะรอคอย, วิธีเคลม)', 'textarea']];
+
+function policies() {
+  const p = S.data.profile;
+  return Object.keys(p).map(k => /^ins(\d+)_company$/.exec(k)?.[1]).filter(n => n && p[`ins${n}_company`]).sort((a, b) => a - b)
+    .map(n => ({ n, ...Object.fromEntries(INS_FIELDS().map(([k]) => [k, p[`ins${n}_${k}`] || ''])) }));
+}
+const money = v => /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replace(/,/g, '')).toLocaleString('en-US') : esc(v);
+const phone = v => /^[\d\- ]{4,}$/.test(v) ? `<a href="tel:${v.replace(/[- ]/g, '')}">${esc(v)}</a>` : esc(v);
+// บวกเดือนแบบไม่ล้นไปเดือนถัดไป (31 ม.ค. + 1 เดือน = สิ้นเดือน ก.พ.)
+function nextDue(iso, months) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+function dueTag(date) {
+  const left = Calc.days(today(), date);
+  return left < 0 ? ['over', `เลยกำหนด ${-left} วัน`] : left <= SOON_DAYS ? ['soon', left ? `อีก ${left} วัน` : 'วันนี้'] : ['ok', `อีก ${left} วัน`];
+}
+
+function policyCard(x) {
+  const item = (label, html) => html ? `<dt>${label}</dt><dd>${html}</dd>` : '';
+  const tag = d => d ? ` <span class="tag ${dueTag(d)[0]}">${dueTag(d)[1]}</span>` : '';
+  const limits = INS_LIMITS.map(([k, n]) => item(n, x[k] && money(x[k]))).join('') + item('อื่นๆ', esc(x.limitOther).replace(/\n/g, '<br>'));
+  const pay = item('เบี้ยต่องวด', x.premium && `${money(x.premium)}${x.freq ? ' · ' + esc(x.freq) : ''}`) + item('จ่ายครั้งถัดไป', x.due && th(x.due) + tag(x.due)) + item('คุ้มครองถึง', x.end && th(x.end) + tag(x.end));
+  const other = item('เลขกรมธรรม์', esc(x.policy)) + item('ตัวแทน', [esc(x.agent), x.agentTel && phone(x.agentTel)].filter(Boolean).join('<br>')) + item('สายด่วน', x.hotline && phone(x.hotline)) + item('หมายเหตุ', esc(x.note).replace(/\n/g, '<br>'));
+  const block = (title, body) => body ? `<h3>${title}</h3><dl>${body}</dl>` : '';
+  return `<div class="card ins"><h2>🛡️ ${esc(x.company)}</h2>${x.plan ? `<div class="hint">${esc(x.plan)}</div>` : ''}
+    ${block('วงเงิน (บาท)', limits)}${block('การจ่ายเบี้ย', pay)}${block('ข้อมูลอื่น', other)}
+    <div class="row" style="margin-top:10px"><button type="button" data-ins="${x.n}">✏️ แก้ไข</button>${x.due && FREQ[x.freq] ? `<button type="button" data-paid="${x.n}">✓ จ่ายงวดนี้แล้ว</button>` : ''}</div></div>`;
+}
+
+async function saveKeys(profile) {
+  const fresh = Object.keys(profile).some(k => !(k in S.data.profile));
+  await api('saveProfile', { profile });
+  // key ใหม่ถูก Sheet แปลงชนิดได้ (เลข 0 นำหน้าหาย) บันทึกซ้ำจะเขียนเป็นข้อความตรงตัว
+  if (fresh) await api('saveProfile', { profile });
+}
+
+function viewIns() {
+  const list = policies(), old = list.find(x => x.n === S.ins);
+  const form = `<form class="card" id="insf" novalidate><h2>${old ? '✏️ แก้ไขกรมธรรม์' : '➕ เพิ่มกรมธรรม์'}</h2>
+    ${INS_FIELDS().map(f => field(f, old?.[f[0]] ?? '')).join('')}<button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
+    ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="insCancel">ยกเลิก</button><button type="button" id="insRemove" class="danger">ลบกรมธรรม์นี้</button></div>' : ''}</form>`;
+  $('#view').innerHTML = old ? form : list.map(policyCard).join('') + form;
+  const f = $('#insf');
+  f.querySelectorAll('select').forEach(sel => sel.onchange = () => { $('#' + sel.id + '_o').hidden = sel.value !== OTHER; });
+  const send = async (work, msg) => {
+    if (S.busy) return;
+    S.busy = true; f.querySelector('.primary').disabled = true;
+    try { await work(); S.ins = null; render(); scrollTo(0, 0); toast(msg); }
+    catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); f.querySelector('.primary').disabled = false; }
+    S.busy = false;
+  };
+  let slot = old?.n;
+  f.onsubmit = e => {
+    e.preventDefault();
+    const row = {};
+    for (const [name, , type] of INS_FIELDS()) {
+      let v = $('#f_' + name).value.trim();
+      if (type === 'select' && v === OTHER) v = $('#f_' + name + '_o').value.trim();
+      row[name] = v;
+    }
+    if (!row.company) return toast('ใส่ชื่อบริษัทประกัน');
+    send(async () => {
+      if (!slot) {
+        // โหลดใหม่ก่อนเลือกช่อง กันทับกรมธรรม์ที่เพิ่มจากเครื่องอื่น
+        await api('load');
+        for (slot = 1; S.data.profile[`ins${slot}_company`]; slot++);
+      }
+      await saveKeys(Object.fromEntries(Object.entries(row).map(([k, v]) => [`ins${slot}_${k}`, v])));
+    }, 'บันทึกแล้ว');
+  };
+  if ($('#insCancel')) $('#insCancel').onclick = () => { S.ins = null; render(); scrollTo(0, 0); };
+  if ($('#insRemove')) $('#insRemove').onclick = e => {
+    if (!e.target.dataset.sure) { e.target.dataset.sure = '1'; e.target.textContent = 'แตะอีกครั้งเพื่อลบ (กู้ไม่ได้)'; return; }
+    send(() => saveKeys(Object.fromEntries(INS_FIELDS().map(([k]) => [`ins${old.n}_${k}`, '']))), 'ลบแล้ว');
+  };
+}
+
+async function markPaid(btn) {
+  const x = policies().find(p => p.n === btn.dataset.paid);
+  if (!x || S.busy) return;
+  const next = nextDue(x.due, FREQ[x.freq]);
+  if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = `ยืนยัน: งวดหน้า ${th(next)}`; return; }
+  S.busy = true; btn.disabled = true;
+  try { await saveKeys({ [`ins${x.n}_due`]: next }); render(); toast('เลื่อนกำหนดจ่ายแล้ว'); }
+  catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); btn.disabled = false; }
+  S.busy = false;
+}
+
 function setup() {
   $('#view').innerHTML = `<form class="card" id="f"><h2>ตั้งค่าครั้งแรก</h2>
   <label for="url">ลิงก์ Web app จาก Apps Script</label><input id="url" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
@@ -439,16 +544,16 @@ function render() {
   const ready = S.cfg && S.data;
   header();
   $('#gear').hidden = !ready;
-  $('#nav').innerHTML = !ready ? '' : [['home', '🏠', 'หน้าแรก'], ['growth', '📏', 'เติบโต'], ['vaccine', '💉', 'วัคซีน'], ['health', '🏥', 'สุขภาพ'], ['size', '📝', 'บันทึก']].map(([k, i, n]) => `<button type="button" data-go="${k}" aria-pressed="${S.tab === k}"><i>${i}</i>${n}</button>`).join('');
+  $('#nav').innerHTML = !ready ? '' : [['home', '🏠', 'หน้าแรก'], ['growth', '📏', 'เติบโต'], ['vaccine', '💉', 'วัคซีน'], ['health', '🏥', 'สุขภาพ'], ['size', '📝', 'บันทึก'], ['ins', '🛡️', 'ประกัน']].map(([k, i, n]) => `<button type="button" data-go="${k}" aria-pressed="${S.tab === k}"><i>${i}</i>${n}</button>`).join('');
   if (!S.cfg) return setup();
   if (!S.data) { $('#view').innerHTML = '<div class="card">กำลังโหลดข้อมูล…</div>'; return; }
   if (!birth()) { viewSettings(); return; }
-  ({ home: viewHome, growth: viewGrowth, vaccine: viewVaccine, health: viewHealth, size: viewSize, settings: viewSettings })[S.tab]();
+  ({ home: viewHome, growth: viewGrowth, vaccine: viewVaccine, health: viewHealth, size: viewSize, ins: viewIns, settings: viewSettings })[S.tab]();
   bindForm();
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-paid],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -470,6 +575,8 @@ document.addEventListener('click', e => {
   else if (d.tip) $('#tip').textContent = d.tip;
   else if (d.doc) { S.doc = S.doc === d.doc ? null : d.doc; S.zoom = false; redraw(); }
   else if (d.zoom) { S.zoom = !S.zoom; redraw(); }
+  else if (d.ins) { S.ins = d.ins; render(); scrollTo(0, 0); }
+  else if (d.paid) markPaid(t);
   else if (t.id === 'more') { S.shown += 40; redraw(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('li.tap')) e.target.click(); });
