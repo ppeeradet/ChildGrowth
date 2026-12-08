@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '3';
+const VERSION = '4';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,7 +33,15 @@ const PLAN = [
   ['DTP กระตุ้น เข็ม 5', '4 ปี'], ['โปลิโอ (OPV) ครั้ง 5', '4 ปี'],
   ['HPV เข็ม 1', 'ป.5', true], ['HPV เข็ม 2', 'หลังเข็ม 1 อย่างน้อย 6 เดือน', true], ['คอตีบ-บาดทะยัก (dT)', 'ป.6', true]
 ];
-const EXTRA_VACCINES = ['ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
+// วัคซีนรวมเข็มเดียว นับเป็นหลายรายการในเช็กลิสต์
+const COVERS = {
+  'รวม 6 โรค (DTaP-IPV-Hib-HB) เข็ม 1': ['DTP-HB เข็ม 1', 'โปลิโอ (OPV) ครั้ง 1'],
+  'รวม 6 โรค (DTaP-IPV-Hib-HB) เข็ม 2': ['DTP-HB เข็ม 2', 'โปลิโอ (OPV) ครั้ง 2', 'โปลิโอชนิดฉีด (IPV)'],
+  'รวม 6 โรค (DTaP-IPV-Hib-HB) เข็ม 3': ['DTP-HB เข็ม 3', 'โปลิโอ (OPV) ครั้ง 3'],
+  'รวม DTaP-โปลิโอ-Hib เข็ม 4': ['DTP กระตุ้น เข็ม 4', 'โปลิโอ (OPV) ครั้ง 4'],
+  'รวม DTaP-โปลิโอ กระตุ้น เข็ม 5': ['DTP กระตุ้น เข็ม 5', 'โปลิโอ (OPV) ครั้ง 5']
+};
+const EXTRA_VACCINES = [...Object.keys(COVERS), 'ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
 const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ...[1, 2].flatMap(n => [[`contact${n}Name`, `ผู้ติดต่อฉุกเฉิน ${n} — ชื่อ`], [`contact${n}Rel`, 'ความสัมพันธ์', 'rel'], [`contact${n}`, 'เบอร์โทร', 'tel']])];
 const RELATIONS = ['พ่อ', 'แม่', 'ปู่', 'ย่า', 'ตา', 'ยาย', 'ลุง', 'ป้า', 'น้า', 'อา', 'พี่', 'ครู'];
 
@@ -275,7 +283,7 @@ function viewGrowth() {
 
 function viewVaccine() {
   const list = rows('vaccine'), form = formHtml('vaccine');
-  const got = name => list.filter(r => r.vaccine === name).pop();
+  const got = name => list.filter(r => r.vaccine === name || COVERS[r.vaccine]?.includes(name)).pop();
   const done = PLAN.filter(p => got(p[0])).length;
   const plan = `<div class="card"><details><summary>รายการวัคซีนพื้นฐาน — บันทึกแล้ว ${done}/${PLAN.length}</summary>
     <div class="hint">"ยังไม่บันทึก" ไม่ได้แปลว่ายังไม่ฉีด ให้เทียบกับสมุดวัคซีน แล้วแตะเพื่อบันทึก</div>
