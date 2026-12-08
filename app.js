@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '18';
+const VERSION = '19';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +19,6 @@ const OTHER = 'อื่นๆ';
 const STALE_DAYS = 180, MEASURE_DAYS = 90, SOON_DAYS = 45;
 
 const SIZE_CATS = ['รองเท้า', 'ความยาวเท้า (ซม.)', 'เสื้อ', 'กางเกง', 'กระโปรง / ชุด', 'ชุดนักเรียน', 'ชุดว่ายน้ำ', 'ถุงเท้า', 'ชุดชั้นใน', 'หมวก'];
-const MED_TYPES = ['เจ็บป่วย', 'ตรวจสุขภาพ', 'ทันตกรรม', 'สายตา', 'แพ้ยา / แพ้อาหาร', 'อุบัติเหตุ', 'ผ่าตัด / นอน รพ.', 'นัดหมอ'];
 // วัคซีนพื้นฐานของเด็กไทย — เป็นรายการช่วยจำ ให้เทียบกับสมุดวัคซีนจริง
 const PLAN = [
   ['BCG', 'แรกเกิด'], ['ตับอักเสบบี (HB) เข็มแรกเกิด', 'แรกเกิด'],
@@ -62,7 +61,7 @@ const EXTRA_VACCINES = [...Object.keys(COVERS), 'ไข้หวัดใหญ�
 const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ...[1, 2].flatMap(n => [[`contact${n}Name`, `ผู้ติดต่อฉุกเฉิน ${n} — ชื่อ`], [`contact${n}Rel`, 'ความสัมพันธ์', 'rel'], [`contact${n}`, 'เบอร์โทร', 'tel']])];
 const RELATIONS = ['พ่อ', 'แม่', 'ปู่', 'ย่า', 'ตา', 'ยาย', 'ลุง', 'ป้า', 'น้า', 'อา', 'พี่', 'ครู'];
 
-const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', medType: '', log: 'size', dirty: false, synced: null, editing: null, prefill: null, busy: false, shown: 10 };
+const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', log: 'size', dirty: false, synced: null, editing: null, prefill: null, busy: false, shown: 10 };
 const theme = () => store.get('theme') === 'blue' ? 'blue' : 'pink';
 function applyTheme() {
   document.documentElement.dataset.theme = theme();
@@ -112,7 +111,7 @@ function field(f, v) {
 const FORMS = {
   growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['note', 'หมายเหตุ']],
   vaccine: () => [['vaccine', 'วัคซีน', 'select', [...PLAN.map(p => p[0]), ...EXTRA_VACCINES, ...rows('vaccine').map(r => r.vaccine)]], ['date', 'วันที่ฉีด', 'date'], ['place', 'สถานที่ฉีด'], ['brand', 'ยี่ห้อ / ล็อต'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'อาการหลังฉีด / หมายเหตุ']],
-  medical: () => [['type', 'ประเภท', 'select', [...MED_TYPES, ...rows('medical').map(r => r.type)]], ['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
+  medical: () => [['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
   size: () => [['category', 'ของอะไร (เช่น รองเท้า, กางเกงพละ)'], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
   note: () => [['date', 'วันที่', 'date'], ['title', 'หัวข้อ'], ['detail', 'รายละเอียด', 'textarea']]
 };
@@ -155,6 +154,7 @@ function bindForm() {
     const row = { id: rid };
     if (kind === 'growth') row.head = old?.head ?? '';
     if (kind === 'note') row.category = old?.category ?? '';
+    if (kind === 'medical') row.type = old?.type ?? '';
     for (const [name, , type] of FORMS[kind]()) {
       let v = $('#f_' + name).value.trim();
       if (type === 'select' && v === OTHER) v = $('#f_' + name + '_o').value.trim();
@@ -210,7 +210,7 @@ function reminders() {
       if (!r.next || r.vaccine === FLU) continue;
       const left = Calc.days(t, r.next);
       // นัดที่เลยแล้วจะหายเมื่อมีรายการใหม่หลังวันนัด
-      const done = rows(kind).some(x => x.id !== r.id && x.date >= r.next && (kind === 'vaccine' || x.type === r.type));
+      const done = rows(kind).some(x => x.id !== r.id && x.date >= r.next);
       if (done || left < -60 || left > SOON_DAYS) continue;
       out.push({ cls: left < 0 ? 'over' : 'soon', text: label(r), tag: left < 0 ? `เลยนัด ${-left} วัน` : left === 0 ? 'วันนี้' : `อีก ${left} วัน`, tab: kind === 'vaccine' ? 'vaccine' : 'health' });
     }
@@ -411,12 +411,9 @@ function sos() {
   return `<div class="card sos"><h2>🆘 ข้อมูลฉุกเฉิน</h2><dl>${[...basic, ...contacts, ...insured].join('')}</dl><button type="button" class="link" data-go="settings">แก้ไขข้อมูล</button></div>`;
 }
 function viewHealth() {
-  const all = rows('medical'), types = uniq(all.map(r => r.type));
-  const list = S.medType ? all.filter(r => r.type === S.medType) : all;
   const form = formHtml('medical');
-  const filter = types.length > 1 ? `<div class="chips">${['', ...types].map(t => `<button type="button" data-med="${esc(t)}" aria-pressed="${S.medType === t}">${t ? esc(t) : 'ทั้งหมด'}</button>`).join('')}</div>` : '';
-  const hist = history('medical', list, r => [`${esc(r.title)}<small>${esc([r.type, r.place, r.treatment, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.cost !== '' && r.cost != null ? nf(num(r.cost)) + ' บาท' : ''}${r.next ? '<br>นัด ' + th(r.next) : ''}</small>`]);
-  $('#view').innerHTML = S.editing ? form : sos() + form + filter + hist;
+  const hist = history('medical', rows('medical'), r => [`${esc(r.title)}<small>${esc([r.place, r.treatment, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.cost !== '' && r.cost != null ? nf(num(r.cost)) + ' บาท' : ''}${r.next ? '<br>นัด ' + th(r.next) : ''}</small>`]);
+  $('#view').innerHTML = S.editing ? form : sos() + form + hist;
 }
 
 function viewSize() {
@@ -434,7 +431,7 @@ function viewSize() {
 function csv() {
   const q = v => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
   const blocks = Object.keys(FORMS).map(kind => {
-    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0]), ...(kind === 'growth' ? ['head'] : kind === 'note' ? ['category'] : [])]);
+    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0]), ...(kind === 'growth' ? ['head'] : kind === 'note' ? ['category'] : kind === 'medical' ? ['type'] : [])]);
     return [q(TITLES[kind]), cols.map(q).join(','), ...rows(kind).map(r => cols.map(c => q(r[c])).join(','))].join('\n');
   });
   const table = (title, lines) => lines.length ? [[q(title), ...lines.map(l => l.map(q).join(','))].join('\n')] : [];
@@ -630,7 +627,7 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-paid],[data-back],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-paid],[data-back],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -643,7 +640,6 @@ document.addEventListener('click', e => {
   else if (d.metric) { S.metric = d.metric; redraw(); }
   else if (d.range) { S.range = d.range; redraw(); }
   else if (d.view) { S.view = d.view; redraw(); }
-  else if (d.med !== undefined) { S.medType = d.med; redraw(); }
   else if (d.log) { S.log = d.log; S.prefill = null; S.shown = 10; redraw(); }
   else if (d.plan) { S.prefill = { kind: 'vaccine', row: { vaccine: d.plan, date: today() } }; render(); $('#form').scrollIntoView(); }
   else if (d.size) {
