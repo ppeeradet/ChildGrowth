@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '13';
+const VERSION = '14';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,14 +108,14 @@ const FORMS = {
   growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['note', 'หมายเหตุ']],
   vaccine: () => [['vaccine', 'วัคซีน', 'select', [...PLAN.map(p => p[0]), ...EXTRA_VACCINES, ...rows('vaccine').map(r => r.vaccine)]], ['date', 'วันที่ฉีด', 'date'], ['place', 'สถานที่ฉีด'], ['brand', 'ยี่ห้อ / ล็อต'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'อาการหลังฉีด / หมายเหตุ']],
   medical: () => [['type', 'ประเภท', 'select', [...MED_TYPES, ...rows('medical').map(r => r.type)]], ['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
-  size: () => [['category', 'ของอะไร', 'select', [...SIZE_CATS, ...rows('size').map(r => r.category)]], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
+  size: () => [['category', 'ของอะไร (เช่น รองเท้า, กางเกงพละ)'], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
   note: () => [['category', 'หมวด', 'select', [...NOTE_CATS, ...rows('note').map(r => r.category)]], ['date', 'วันที่', 'date'], ['title', 'หัวข้อ'], ['detail', 'รายละเอียด', 'textarea']]
 };
 const REQUIRED = {
   growth: r => (r.weight || r.height || r.head) ? '' : 'ใส่น้ำหนักหรือส่วนสูงอย่างน้อย 1 อย่าง',
   vaccine: r => r.vaccine ? '' : 'เลือกวัคซีน',
   medical: r => r.title ? '' : 'ใส่เรื่องหรืออาการ',
-  size: r => r.category && r.size ? '' : 'เลือกของและใส่ขนาด',
+  size: r => r.category && r.size ? '' : 'ใส่ชื่อของและขนาด',
   note: r => r.title || r.detail ? '' : 'ใส่หัวข้อหรือรายละเอียด'
 };
 const TITLES = { growth: 'น้ำหนัก / ส่วนสูง', vaccine: 'วัคซีน', medical: 'ประวัติการแพทย์', size: 'ขนาด', note: 'บันทึกอื่นๆ' };
