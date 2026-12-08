@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '17';
+const VERSION = '18';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -217,7 +217,7 @@ function reminders() {
   }
   for (const x of policies()) {
     for (const [date, what] of [[x.due, 'จ่ายเบี้ยประกัน'], [x.end, 'ประกันหมดอายุ']]) {
-      if (!date || Calc.days(t, date) > SOON_DAYS) continue;
+      if (!date || Calc.days(t, date) > (date === x.due && x.freq === 'รายเดือน' ? 7 : SOON_DAYS)) continue;
       const [cls, tag] = dueTag(date);
       out.push({ cls, tag, text: `${what} ${x.company}`, tab: 'ins' });
     }
@@ -487,7 +487,7 @@ function policies() {
   return Object.keys(p).map(k => /^ins(\d+)_company$/.exec(k)?.[1]).filter(n => n && p[`ins${n}_company`]).sort((a, b) => a - b)
     .map(n => ({ n, ...Object.fromEntries(INS_FIELDS().map(([k]) => [k, p[`ins${n}_${k}`] || ''])) }));
 }
-const money = v => /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replace(/,/g, '')).toLocaleString('en-US') : esc(v);
+const money = v => /^\d[\d,]*(\.\d+)?$/.test(v) ? Number(v.replace(/,/g, '')).toLocaleString('en-US', { minimumFractionDigits: v.includes('.') ? 2 : 0 }) : esc(v);
 const phone = v => /^[\d\- ]{4,}$/.test(v) ? `<a href="tel:${v.replace(/[- ]/g, '')}">${esc(v)}</a>` : esc(v);
 // บวกเดือนแบบไม่ล้นไปเดือนถัดไป (31 ม.ค. + 1 เดือน = สิ้นเดือน ก.พ.)
 function nextDue(iso, months) {
