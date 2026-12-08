@@ -36,7 +36,7 @@ const PLAN = [
 const EXTRA_VACCINES = ['ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
 const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ['contact1', 'ติดต่อฉุกเฉิน 1'], ['contact2', 'ติดต่อฉุกเฉิน 2']];
 
-const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', medType: '', editing: null, prefill: null, busy: false, shown: 10 };
+const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', medType: '', editing: null, prefill: null, busy: false, shown: 10 };
 const theme = () => store.get('theme') === 'blue' ? 'blue' : 'pink';
 function applyTheme() {
   document.documentElement.dataset.theme = theme();
@@ -213,25 +213,37 @@ function viewHome() {
     <div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizes.length ? sizeGrid(sizes) : '<div class="hint">ยังไม่มีขนาด — เพิ่มครั้งแรกแล้วจะเห็นตรงนี้ทันที</div>'}<button type="button" class="link" data-go="size">＋ เพิ่มขนาด</button></div>`;
 }
 
+const UNITS = { height: 'ซม.', weight: 'กก.', bmi: 'BMI', head: 'ซม.' };
+// เส้นเกณฑ์จับคู่สีแบบเดียวกับแอปเดิม: [ป้าย, สี, ค่า z]
+const BANDS = [['3/97%', '#c2185b', [-1.881, 1.881]], ['5/95%', '#f4511e', [-1.645, 1.645]], ['10/90%', '#f9a825', [-1.282, 1.282]], ['25/75%', '#66bb6a', [-0.674, 0.674]], ['50%', '#1b7f3b', [0]]];
+const points = metric => rows('growth').map(r => ({ date: r.date, mo: Calc.months(birth(), r.date), v: metric === 'bmi' ? Calc.bmi(num(r.weight), num(r.height)) : num(r[metric]) })).filter(p => p.v > 0);
+const pct = (metric, p) => { const x = Calc.percentile(metric, p.mo, p.v); return x === null ? '–' : x < 1 ? '<1%' : x > 99 ? '>99%' : Math.round(x) + '%'; };
+function pctTable() {
+  const metric = S.metric, pts = points(metric).reverse();
+  if (!pts.length) return '<div class="hint">ยังไม่มีข้อมูล</div>';
+  return `<table><thead><tr><th>อายุ / วันที่</th><th>${UNITS[metric]}</th><th>เปอร์เซ็นไทล์</th></tr></thead><tbody>${pts.slice(0, S.shown).map(p => {
+    const a = Calc.age(birth(), p.date);
+    return `<tr><td>${a.y} ปี ${a.m} ด.${a.y || a.m ? '' : ` ${a.d} วัน`}<small>${th(p.date)}</small></td><td>${short(p.v.toFixed(2))}</td><td>${pct(metric, p)}</td></tr>`;
+  }).join('')}</tbody></table>${pts.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : ''}`;
+}
 function chart() {
-  const metric = S.metric, unit = { height: 'ซม.', weight: 'กก.', bmi: 'BMI' }[metric];
-  const pts = rows('growth').map(r => ({ date: r.date, mo: Calc.months(birth(), r.date), v: metric === 'bmi' ? Calc.bmi(num(r.weight), num(r.height)) : num(r[metric]) })).filter(p => p.v > 0);
+  const metric = S.metric, unit = UNITS[metric];
+  const pts = points(metric);
   if (!pts.length) return '<div class="hint">ยังไม่มีข้อมูล</div>';
   const end = Math.max(pts[pts.length - 1].mo + 3, 12);
   const start = S.range === 'recent' ? Math.max(0, end - 42) : 0;
   const shown = pts.filter(p => p.mo >= start);
-  const Z = [['P3', -1.881], ['P15', -1.036], ['P50', 0], ['P85', 1.036], ['P97', 1.881]];
-  const ref = Z.map(([name, z]) => {
+  const ref = BANDS.flatMap(([name, color, zs]) => zs.map(z => {
     const line = [];
     for (let i = 0; i <= 60; i++) {
       const mo = start + (end - start) * i / 60, p = Calc.lms(metric, mo);
       if (p) line.push([mo, Calc.atZ(p, z)]);
     }
-    return { name, line };
-  });
+    return { name, color, line };
+  }));
   const all = [...shown.map(p => p.v), ...ref.flatMap(r => r.line.map(x => x[1]))];
   const lo = Math.floor(Math.min(...all) * 0.97), hi = Math.ceil(Math.max(...all) * 1.02);
-  const W = 360, H = 260, L = 30, R = 28, T = 8, B = 22;
+  const W = 360, H = 260, L = 30, R = 8, T = 8, B = 22;
   const x = mo => L + (mo - start) / (end - start) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
   const path = a => a.map((q, i) => (i ? 'L' : 'M') + x(q[0]).toFixed(1) + ' ' + y(q[1]).toFixed(1)).join('');
   const step = Math.max(1, Math.round((hi - lo) / 5 / (hi - lo > 40 ? 10 : 1)) * (hi - lo > 40 ? 10 : 1));
@@ -240,15 +252,15 @@ function chart() {
   const ystep = end - start > 72 ? 24 : 12;
   for (let m = Math.ceil(start / ystep) * ystep; m <= end; m += ystep) grid += `<text x="${x(m)}" y="${H - 6}" text-anchor="middle">${m / 12} ปี</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟ ${unit} ตามอายุ">${grid}
-    ${ref.map(r => r.line.length ? `<path d="${path(r.line)}" fill="none" stroke="var(--mute)" stroke-width="${r.name === 'P50' ? 1.5 : 1}" opacity="${r.name === 'P50' ? 0.75 : 0.4}" ${r.name === 'P50' ? '' : 'stroke-dasharray="4 3"'}/><text x="${W - R + 3}" y="${y(r.line[r.line.length - 1][1]) + 4}">${r.name}</text>` : '').join('')}
-    <path d="${path(shown.map(p => [p.mo, p.v]))}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>
-    ${shown.map(p => `<circle cx="${x(p.mo).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.5" fill="var(--acc)"/><circle cx="${x(p.mo).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="9" fill="transparent" data-tip="${esc(`${th(p.date)} · ${short(p.v.toFixed(1))} ${unit} ${ordinal(Calc.percentile(metric, p.mo, p.v))}`)}"/>`).join('')}
-  </svg><div class="hint" id="tip">แตะจุดบนกราฟเพื่อดูค่า · เส้นประคือเกณฑ์ WHO เด็กหญิง (ไม่ใช่เกณฑ์กรมอนามัยไทย)</div>`;
+    ${ref.map(r => r.line.length ? `<path d="${path(r.line)}" fill="none" stroke="${r.color}" stroke-width="${r.name === '50%' ? 1.8 : 1.1}"/>` : '').join('')}
+    <path d="${path(shown.map(p => [p.mo, p.v]))}" fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"/>
+    ${shown.map(p => `<circle cx="${x(p.mo).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.5" fill="var(--ink)"/><circle cx="${x(p.mo).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="9" fill="transparent" data-tip="${esc(`${th(p.date)} · ${short(p.v.toFixed(1))} ${unit} ${ordinal(Calc.percentile(metric, p.mo, p.v))}`)}"/>`).join('')}
+  </svg><div class="legend">${BANDS.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div><div class="hint" id="tip">เส้นเข้มคือน้อง แตะจุดเพื่อดูค่า · เกณฑ์ WHO เด็กหญิง (ไม่ใช่เกณฑ์กรมอนามัยไทย)</div>`;
 }
 function viewGrowth() {
   const seg = (key, list) => `<div class="seg">${list.map(([v, n]) => `<button type="button" data-${key}="${v}" aria-pressed="${S[key] === v}">${n}</button>`).join('')}</div>`;
   const form = formHtml('growth');
-  const graph = `<div class="card"><h2>📈 กราฟการเติบโต</h2>${seg('metric', [['height', 'ส่วนสูง'], ['weight', 'น้ำหนัก'], ['bmi', 'BMI']])}${seg('range', [['recent', '3 ปีล่าสุด'], ['all', 'ตั้งแต่เกิด']])}${chart()}${S.metric === 'weight' ? '<div class="hint">WHO มีเกณฑ์น้ำหนักตามอายุถึง 10 ปี หลังจากนั้นให้ดู BMI</div>' : ''}</div>`;
+  const graph = `<div class="card"><h2>📈 การเติบโตเทียบเกณฑ์</h2>${seg('metric', [['height', 'ส่วนสูง'], ['weight', 'น้ำหนัก'], ['bmi', 'BMI'], ['head', 'รอบศีรษะ']])}${seg('view', [['chart', '📈 กราฟ'], ['table', '📋 ตาราง']])}${S.view === 'chart' ? seg('range', [['recent', '3 ปีล่าสุด'], ['all', 'ตั้งแต่เกิด']]) + chart() : pctTable()}${S.metric === 'weight' ? '<div class="hint">WHO มีเกณฑ์น้ำหนักตามอายุถึง 10 ปี หลังจากนั้นให้ดู BMI</div>' : ''}</div>`;
   const hist = history('growth', rows('growth'), r => {
     const a = Calc.age(birth(), r.date), b = Calc.bmi(num(r.weight), num(r.height));
     return [`${th(r.date)}<small>${a.y} ปี ${a.m} เดือน${r.note ? ' · ' + esc(r.note) : ''}</small>`, `${r.height ? short(r.height) + ' ซม.' : ''} ${r.weight ? short(r.weight) + ' กก.' : ''}<small>${b ? 'BMI ' + nf(b, 1) : ''}${r.head ? ' รอบศีรษะ ' + short(r.head) : ''}</small>`];
@@ -362,7 +374,7 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-med],[data-plan],[data-size],[data-tip],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-plan],[data-size],[data-tip],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -373,6 +385,7 @@ document.addEventListener('click', e => {
   else if (d.edit) { S.editing = { kind: d.edit, row: S.data[d.edit].find(r => r.id === d.id) }; render(); scrollTo(0, 0); }
   else if (d.metric) { S.metric = d.metric; redraw(); }
   else if (d.range) { S.range = d.range; redraw(); }
+  else if (d.view) { S.view = d.view; redraw(); }
   else if (d.med !== undefined) { S.medType = d.med; redraw(); }
   else if (d.plan) { S.prefill = { kind: 'vaccine', row: { vaccine: d.plan, date: today() } }; render(); $('#form').scrollIntoView(); }
   else if (d.size) {
