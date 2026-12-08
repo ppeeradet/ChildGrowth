@@ -1,0 +1,401 @@
+(() => {
+const VERSION = '1';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = (n, d = 0) => Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–';
+const num = v => v === '' || v == null ? NaN : Number(v);
+const short = n => Number.isFinite(num(n)) ? String(+num(n).toFixed(2)) : '–';
+const MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const th = iso => { if (!iso) return '–'; const [y, m, d] = iso.split('-').map(Number); return `${d} ${MON[m - 1]} ${y + 543}`; };
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('bambam.' + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('bambam.' + k, JSON.stringify(v)); } catch {} }
+};
+const newId = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+const uniq = a => [...new Set(a.filter(Boolean))];
+const OTHER = 'อื่นๆ';
+const STALE_DAYS = 180, MEASURE_DAYS = 90, SOON_DAYS = 45;
+
+const SIZE_CATS = ['รองเท้า', 'ความยาวเท้า (ซม.)', 'เสื้อ', 'กางเกง', 'กระโปรง / ชุด', 'ชุดนักเรียน', 'ชุดว่ายน้ำ', 'ถุงเท้า', 'ชุดชั้นใน', 'หมวก'];
+const MED_TYPES = ['เจ็บป่วย', 'ตรวจสุขภาพ', 'ทันตกรรม', 'สายตา', 'แพ้ยา / แพ้อาหาร', 'อุบัติเหตุ', 'ผ่าตัด / นอน รพ.', 'นัดหมอ'];
+const NOTE_CATS = ['พัฒนาการ', 'การเรียน', 'กีฬา / ดนตรี', 'ของชอบ', 'ความทรงจำ'];
+// วัคซีนพื้นฐานของเด็กไทย — เป็นรายการช่วยจำ ให้เทียบกับสมุดวัคซีนจริง
+const PLAN = [
+  ['BCG', 'แรกเกิด'], ['ตับอักเสบบี (HB) เข็มแรกเกิด', 'แรกเกิด'],
+  ['DTP-HB เข็ม 1', '2 เดือน'], ['โปลิโอ (OPV) ครั้ง 1', '2 เดือน'],
+  ['DTP-HB เข็ม 2', '4 เดือน'], ['โปลิโอ (OPV) ครั้ง 2', '4 เดือน'], ['โปลิโอชนิดฉีด (IPV)', '4 เดือน'],
+  ['DTP-HB เข็ม 3', '6 เดือน'], ['โปลิโอ (OPV) ครั้ง 3', '6 เดือน'],
+  ['หัด-คางทูม-หัดเยอรมัน (MMR) เข็ม 1', '9–12 เดือน'], ['ไข้สมองอักเสบเจอี (JE) เข็ม 1', '1 ปี'],
+  ['DTP กระตุ้น เข็ม 4', '1 ปี 6 เดือน'], ['โปลิโอ (OPV) ครั้ง 4', '1 ปี 6 เดือน'],
+  ['MMR เข็ม 2', '2 ปี 6 เดือน'], ['JE เข็ม 2', '2 ปี 6 เดือน'],
+  ['DTP กระตุ้น เข็ม 5', '4 ปี'], ['โปลิโอ (OPV) ครั้ง 5', '4 ปี'],
+  ['HPV เข็ม 1', 'ป.5', true], ['HPV เข็ม 2', 'หลังเข็ม 1 อย่างน้อย 6 เดือน', true], ['คอตีบ-บาดทะยัก (dT)', 'ป.6', true]
+];
+const EXTRA_VACCINES = ['ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
+const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ['contact1', 'ติดต่อฉุกเฉิน 1'], ['contact2', 'ติดต่อฉุกเฉิน 2']];
+
+const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', medType: '', editing: null, prefill: null, busy: false, shown: 10 };
+const theme = () => store.get('theme') === 'blue' ? 'blue' : 'pink';
+function applyTheme() {
+  document.documentElement.dataset.theme = theme();
+  document.querySelector('meta[name=theme-color]').content = theme() === 'blue' ? '#2f8fff' : '#ff5fa2';
+}
+
+async function api(action, body = {}) {
+  const res = await fetch(S.cfg.url, { method: 'POST', body: JSON.stringify({ key: S.cfg.key, action, ...body }) });
+  const out = await res.json();
+  if (!out.ok) throw new Error(out.error);
+  S.data = out.data; store.set('data', out.data);
+  return out;
+}
+const rows = kind => [...(S.data[kind] || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+const birth = () => S.data.profile.birth;
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.hidden = true; }, 4000);
+}
+function go(tab) { S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
+
+/* ---------- ฟอร์มกลาง: เพิ่ม/แก้/ลบ ใช้ร่วมกันทุกประเภท ---------- */
+function field(f, v) {
+  const [name, label, type = 'text', list] = f, id = 'f_' + name;
+  const lab = `<label for="${id}">${label}</label>`;
+  if (type === 'select') {
+    const opts = uniq([...list, v]);
+    return `${lab}<select id="${id}">${v ? '' : '<option value="">— เลือก —</option>'}${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}<option>${OTHER}</option></select><input id="${id}_o" hidden placeholder="พิมพ์เอง" maxlength="100" style="margin-top:6px">`;
+  }
+  if (type === 'textarea') return `${lab}<textarea id="${id}" rows="2">${esc(v)}</textarea>`;
+  if (type === 'date') return `${lab}<input type="date" id="${id}" value="${esc(v)}">`;
+  return `${lab}<input id="${id}" ${type === 'number' ? 'inputmode="decimal" class="big"' : ''} value="${esc(v)}">`;
+}
+const FORMS = {
+  growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['head', 'รอบศีรษะ (ซม.) — ไม่บังคับ'], ['note', 'หมายเหตุ']],
+  vaccine: () => [['vaccine', 'วัคซีน', 'select', [...PLAN.map(p => p[0]), ...EXTRA_VACCINES, ...rows('vaccine').map(r => r.vaccine)]], ['date', 'วันที่ฉีด', 'date'], ['place', 'สถานที่ฉีด'], ['brand', 'ยี่ห้อ / ล็อต'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'อาการหลังฉีด / หมายเหตุ']],
+  medical: () => [['type', 'ประเภท', 'select', [...MED_TYPES, ...rows('medical').map(r => r.type)]], ['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
+  size: () => [['category', 'ของอะไร', 'select', [...SIZE_CATS, ...rows('size').map(r => r.category)]], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
+  note: () => [['category', 'หมวด', 'select', [...NOTE_CATS, ...rows('note').map(r => r.category)]], ['date', 'วันที่', 'date'], ['title', 'หัวข้อ'], ['detail', 'รายละเอียด', 'textarea']]
+};
+const REQUIRED = {
+  growth: r => (r.weight || r.height || r.head) ? '' : 'ใส่น้ำหนักหรือส่วนสูงอย่างน้อย 1 อย่าง',
+  vaccine: r => r.vaccine ? '' : 'เลือกวัคซีน',
+  medical: r => r.title ? '' : 'ใส่เรื่องหรืออาการ',
+  size: r => r.category && r.size ? '' : 'เลือกของและใส่ขนาด',
+  note: r => r.title || r.detail ? '' : 'ใส่หัวข้อหรือรายละเอียด'
+};
+const TITLES = { growth: 'น้ำหนัก / ส่วนสูง', vaccine: 'วัคซีน', medical: 'ประวัติการแพทย์', size: 'ขนาด', note: 'บันทึกอื่นๆ' };
+
+function formHtml(kind) {
+  const old = S.editing?.kind === kind ? S.editing.row : null;
+  const base = old || { date: today(), ...(S.prefill?.kind === kind ? S.prefill.row : {}) };
+  return `<form class="card" id="form" data-kind="${kind}" novalidate><h2>${old ? '✏️ แก้ไข' : '➕ เพิ่ม'}${TITLES[kind]}</h2>
+    ${FORMS[kind]().map(f => field(f, base[f[0]] ?? '')).join('')}
+    <button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
+    ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="cancel">ยกเลิก</button><button type="button" id="remove" class="danger">ลบรายการนี้</button></div>' : ''}</form>`;
+}
+function bindForm() {
+  const form = $('#form');
+  if (!form) return;
+  const kind = form.dataset.kind, old = S.editing?.row;
+  let rid = old?.id || newId();
+  form.querySelectorAll('select').forEach(s => s.onchange = () => { $('#' + s.id + '_o').hidden = s.value !== OTHER; });
+  const done = msg => { S.editing = null; S.prefill = null; render(); scrollTo(0, 0); toast(msg); };
+  const send = async (action, body, msg) => {
+    if (S.busy) return;
+    S.busy = true; form.querySelector('.primary').disabled = true;
+    try { await api(action, body); done(msg); }
+    catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); form.querySelector('.primary').disabled = false; }
+    S.busy = false;
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const row = { id: rid };
+    for (const [name, , type] of FORMS[kind]()) {
+      let v = $('#f_' + name).value.trim();
+      if (type === 'select' && v === OTHER) v = $('#f_' + name + '_o').value.trim();
+      if (['weight', 'height', 'head', 'cost'].includes(name) && v) {
+        v = v.replace(/,/g, '');
+        if (!(Number(v) >= 0)) return toast('ตัวเลขไม่ถูกต้อง');
+        v = Number(v);
+      }
+      row[name] = v;
+    }
+    const miss = REQUIRED[kind](row);
+    if (miss) return toast(miss);
+    if (row.date > today()) return toast('วันที่อยู่ในอนาคต (ใช้ปี ค.ศ. ในช่องวันที่)');
+    send('save', { kind, row }, 'บันทึกแล้ว');
+  };
+  if ($('#cancel')) $('#cancel').onclick = () => done('ยกเลิกการแก้ไข');
+  if ($('#remove')) $('#remove').onclick = e => {
+    if (!e.target.dataset.sure) { e.target.dataset.sure = '1'; e.target.textContent = 'แตะอีกครั้งเพื่อลบ'; return; }
+    send('remove', { kind, id: old.id }, 'ลบแล้ว (กู้ได้จากแท็บถังขยะใน Sheet)');
+  };
+}
+function history(kind, list, line) {
+  if (!list.length) return '<div class="card"><h2>ประวัติ</h2><div class="hint">ยังไม่มีรายการ</div></div>';
+  const items = [...list].reverse().slice(0, S.shown);
+  return `<div class="card"><h2>ประวัติ (${list.length})</h2><div class="hint">แตะเพื่อแก้ไขหรือลบ</div><ul>${items.map(r => { const [a, b] = line(r); return `<li class="tap" tabindex="0" role="button" data-edit="${kind}" data-id="${esc(r.id)}"><span>${a}</span><span>${b}</span></li>`; }).join('')}</ul>${list.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : ''}</div>`;
+}
+
+/* ---------- เตือน ---------- */
+function reminders() {
+  const t = today(), out = [];
+  for (const [kind, label] of [['vaccine', r => r.vaccine], ['medical', r => r.title]]) {
+    for (const r of rows(kind)) {
+      if (!r.next) continue;
+      const left = Calc.days(t, r.next);
+      // นัดที่เลยแล้วจะหายเมื่อมีรายการใหม่หลังวันนัด
+      const done = rows(kind).some(x => x.id !== r.id && x.date >= r.next && (kind === 'vaccine' || x.type === r.type));
+      if (done || left < -60 || left > SOON_DAYS) continue;
+      out.push({ cls: left < 0 ? 'over' : 'soon', text: label(r), tag: left < 0 ? `เลยนัด ${-left} วัน` : left === 0 ? 'วันนี้' : `อีก ${left} วัน`, tab: kind === 'vaccine' ? 'vaccine' : 'health' });
+    }
+  }
+  const g = rows('growth').filter(r => r.height || r.weight).pop();
+  if (!g || Calc.days(g.date, t) > MEASURE_DAYS) out.push({ cls: 'soon', text: 'ถึงเวลาวัดน้ำหนักส่วนสูง', tag: g ? `${Calc.days(g.date, t)} วันแล้ว` : 'ยังไม่มี', tab: 'growth' });
+  const [y, m, d] = birth().split('-');
+  let next = `${t.slice(0, 4)}-${m}-${d}`;
+  if (next < t) next = `${+t.slice(0, 4) + 1}-${m}-${d}`;
+  const left = Calc.days(t, next);
+  if (left <= SOON_DAYS) out.push({ cls: 'ok', text: `🎂 วันเกิดครบ ${next.slice(0, 4) - y} ขวบ`, tag: left ? `อีก ${left} วัน` : 'วันนี้!', tab: 'home' });
+  return out;
+}
+function latestSizes() {
+  const map = new Map();
+  for (const r of rows('size')) map.set(r.category, r);
+  const order = c => { const i = SIZE_CATS.indexOf(c); return i < 0 ? 99 : i; };
+  return [...map.values()].sort((a, b) => order(a.category) - order(b.category));
+}
+function sizeGrid(list) {
+  return `<div class="sizes">${list.map(r => {
+    const old = r.date && Calc.days(r.date, today()) > STALE_DAYS;
+    return `<button type="button" class="${old ? 'old' : ''}" data-size="${esc(r.category)}"><span>${esc(r.category)}</span><b>${esc(r.size)}</b><span>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</span><span>${th(r.date)}${old ? ' · วัดใหม่ก่อนซื้อ' : ''}</span></button>`;
+  }).join('')}</div>`;
+}
+const ordinal = p => p === null ? '' : p < 1 ? 'P<1' : p > 99 ? 'P>99' : 'P' + Math.round(p);
+function stats() {
+  const g = rows('growth');
+  const last = k => g.filter(r => r[k] > 0).pop();
+  const w = last('weight'), h = last('height'), both = g.filter(r => r.weight > 0 && r.height > 0).pop();
+  const p = (metric, r, v) => r ? Calc.percentile(metric, Calc.months(birth(), r.date), v) : null;
+  const bmi = both ? Calc.bmi(both.weight, both.height) : null;
+  return {
+    w, h, both, bmi,
+    pw: p('weight', w, w?.weight), ph: p('height', h, h?.height), pb: p('bmi', both, bmi),
+    vel: Calc.velocity(g)
+  };
+}
+function bmiLabel() {
+  const { both, bmi } = stats();
+  if (!both) return '';
+  const mo = Calc.months(birth(), both.date), p = Calc.lms('bmi', mo);
+  if (!p || mo <= 60) return '';
+  // เกณฑ์ WHO อายุ 5–19 ปี: >+1SD น้ำหนักเกิน, >+2SD อ้วน, <-2SD ผอม
+  return bmi > Calc.atZ(p, 2) ? 'อ้วน' : bmi > Calc.atZ(p, 1) ? 'น้ำหนักเกิน' : bmi < Calc.atZ(p, -2) ? 'ผอม' : 'สมส่วน';
+}
+function tiles() {
+  const s = stats();
+  return `<div class="tiles">
+    <div class="tile"><span>ส่วนสูง (ซม.)</span><b>${s.h ? short(s.h.height) : '–'}</b><span>${ordinal(s.ph)}</span></div>
+    <div class="tile"><span>น้ำหนัก (กก.)</span><b>${s.w ? short(s.w.weight) : '–'}</b><span>${ordinal(s.pw) || (s.w ? th(s.w.date) : '')}</span></div>
+    <div class="tile"><span>BMI</span><b>${s.bmi ? nf(s.bmi, 1) : '–'}</b><span>${[ordinal(s.pb), bmiLabel()].filter(Boolean).join(' · ')}</span></div></div>`;
+}
+
+/* ---------- หน้าต่างๆ ---------- */
+function viewHome() {
+  const al = reminders(), s = stats(), sizes = latestSizes();
+  $('#view').innerHTML = `${tiles()}
+    ${s.h ? `<div class="hint" style="margin:-4px 4px 10px">วัดส่วนสูงล่าสุด ${th(s.h.date)}${s.vel ? ` · แนวโน้มสูงขึ้น ${nf(s.vel.cm, 1)} ซม./ปี (จาก ${s.vel.n} ครั้งตั้งแต่ ${th(s.vel.from)})` : ''}</div>` : ''}
+    ${al.length ? `<div class="card"><h2>⏰ เตือน</h2><ul>${al.map(a => `<li class="tap" tabindex="0" role="button" data-go="${a.tab}"><span>${esc(a.text)}</span><span><span class="tag ${a.cls}">${esc(a.tag)}</span></span></li>`).join('')}</ul></div>` : ''}
+    <div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizes.length ? sizeGrid(sizes) : '<div class="hint">ยังไม่มีขนาด — เพิ่มครั้งแรกแล้วจะเห็นตรงนี้ทันที</div>'}<button type="button" class="link" data-go="size">＋ เพิ่มขนาด</button></div>`;
+}
+
+function chart() {
+  const metric = S.metric, unit = { height: 'ซม.', weight: 'กก.', bmi: 'BMI' }[metric];
+  const pts = rows('growth').map(r => ({ date: r.date, mo: Calc.months(birth(), r.date), v: metric === 'bmi' ? Calc.bmi(num(r.weight), num(r.height)) : num(r[metric]) })).filter(p => p.v > 0);
+  if (!pts.length) return '<div class="hint">ยังไม่มีข้อมูล</div>';
+  const end = Math.max(pts[pts.length - 1].mo + 3, 12);
+  const start = S.range === 'recent' ? Math.max(0, end - 42) : 0;
+  const shown = pts.filter(p => p.mo >= start);
+  const Z = [['P3', -1.881], ['P15', -1.036], ['P50', 0], ['P85', 1.036], ['P97', 1.881]];
+  const ref = Z.map(([name, z]) => {
+    const line = [];
+    for (let i = 0; i <= 60; i++) {
+      const mo = start + (end - start) * i / 60, p = Calc.lms(metric, mo);
+      if (p) line.push([mo, Calc.atZ(p, z)]);
+    }
+    return { name, line };
+  });
+  const all = [...shown.map(p => p.v), ...ref.flatMap(r => r.line.map(x => x[1]))];
+  const lo = Math.floor(Math.min(...all) * 0.97), hi = Math.ceil(Math.max(...all) * 1.02);
+  const W = 360, H = 260, L = 30, R = 28, T = 8, B = 22;
+  const x = mo => L + (mo - start) / (end - start) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const path = a => a.map((q, i) => (i ? 'L' : 'M') + x(q[0]).toFixed(1) + ' ' + y(q[1]).toFixed(1)).join('');
+  const step = Math.max(1, Math.round((hi - lo) / 5 / (hi - lo > 40 ? 10 : 1)) * (hi - lo > 40 ? 10 : 1));
+  let grid = '';
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 4}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const ystep = end - start > 72 ? 24 : 12;
+  for (let m = Math.ceil(start / ystep) * ystep; m <= end; m += ystep) grid += `<text x="${x(m)}" y="${H - 6}" text-anchor="middle">${m / 12} ปี</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="กราฟ ${unit} ตามอายุ">${grid}
+    ${ref.map(r => r.line.length ? `<path d="${path(r.line)}" fill="none" stroke="var(--mute)" stroke-width="${r.name === 'P50' ? 1.5 : 1}" opacity="${r.name === 'P50' ? 0.75 : 0.4}" ${r.name === 'P50' ? '' : 'stroke-dasharray="4 3"'}/><text x="${W - R + 3}" y="${y(r.line[r.line.length - 1][1]) + 4}">${r.name}</text>` : '').join('')}
+    <path d="${path(shown.map(p => [p.mo, p.v]))}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>
+    ${shown.map(p => `<circle cx="${x(p.mo).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.5" fill="var(--acc)"/><circle cx="${x(p.mo).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="9" fill="transparent" data-tip="${esc(`${th(p.date)} · ${short(p.v.toFixed(1))} ${unit} ${ordinal(Calc.percentile(metric, p.mo, p.v))}`)}"/>`).join('')}
+  </svg><div class="hint" id="tip">แตะจุดบนกราฟเพื่อดูค่า · เส้นประคือเกณฑ์ WHO เด็กหญิง (ไม่ใช่เกณฑ์กรมอนามัยไทย)</div>`;
+}
+function viewGrowth() {
+  const seg = (key, list) => `<div class="seg">${list.map(([v, n]) => `<button type="button" data-${key}="${v}" aria-pressed="${S[key] === v}">${n}</button>`).join('')}</div>`;
+  const form = formHtml('growth');
+  const graph = `<div class="card"><h2>📈 กราฟการเติบโต</h2>${seg('metric', [['height', 'ส่วนสูง'], ['weight', 'น้ำหนัก'], ['bmi', 'BMI']])}${seg('range', [['recent', '3 ปีล่าสุด'], ['all', 'ตั้งแต่เกิด']])}${chart()}${S.metric === 'weight' ? '<div class="hint">WHO มีเกณฑ์น้ำหนักตามอายุถึง 10 ปี หลังจากนั้นให้ดู BMI</div>' : ''}</div>`;
+  const hist = history('growth', rows('growth'), r => {
+    const a = Calc.age(birth(), r.date), b = Calc.bmi(num(r.weight), num(r.height));
+    return [`${th(r.date)}<small>${a.y} ปี ${a.m} เดือน${r.note ? ' · ' + esc(r.note) : ''}</small>`, `${r.height ? short(r.height) + ' ซม.' : ''} ${r.weight ? short(r.weight) + ' กก.' : ''}<small>${b ? 'BMI ' + nf(b, 1) : ''}${r.head ? ' รอบศีรษะ ' + short(r.head) : ''}</small>`];
+  });
+  $('#view').innerHTML = S.editing ? form : tiles() + form + graph + hist;
+}
+
+function viewVaccine() {
+  const list = rows('vaccine'), form = formHtml('vaccine');
+  const got = name => list.filter(r => r.vaccine === name).pop();
+  const done = PLAN.filter(p => got(p[0])).length;
+  const plan = `<div class="card"><details><summary>รายการวัคซีนพื้นฐาน — บันทึกแล้ว ${done}/${PLAN.length}</summary>
+    <div class="hint">"ยังไม่บันทึก" ไม่ได้แปลว่ายังไม่ฉีด ให้เทียบกับสมุดวัคซีน แล้วแตะเพื่อบันทึก</div>
+    <ul>${PLAN.map(([name, when, future]) => { const r = got(name); return `<li class="tap" tabindex="0" role="button" data-plan="${esc(name)}"><span>${esc(name)}<small>${when}</small></span><span><span class="tag ${r ? 'ok' : future ? 'soon' : 'none'}">${r ? '✓ ' + th(r.date) : future ? 'ยังไม่ถึง / รอบันทึก' : 'ยังไม่บันทึก'}</span></span></li>`; }).join('')}</ul></details></div>`;
+  const hist = history('vaccine', list, r => [`${esc(r.vaccine)}<small>${esc([r.place, r.brand, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.next ? 'นัด ' + th(r.next) : ''}</small>`]);
+  $('#view').innerHTML = S.editing ? form : plan + form + hist;
+}
+
+function sos() {
+  const p = S.data.profile;
+  const tel = s => esc(s).replace(/0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}/g, m => `<a href="tel:${m.replace(/[- ]/g, '')}">${m}</a>`);
+  return `<div class="card sos"><h2>🆘 ข้อมูลฉุกเฉิน</h2><dl>${PROFILE.map(([k, n]) => `<dt>${n}</dt><dd>${k === 'birth' ? th(p[k]) : p[k] ? tel(p[k]) : '<span style="font-weight:400;color:var(--mute)">ยังไม่ได้ใส่</span>'}</dd>`).join('')}</dl><button type="button" class="link" data-go="settings">แก้ไขข้อมูล</button></div>`;
+}
+function viewHealth() {
+  const all = rows('medical'), types = uniq(all.map(r => r.type));
+  const list = S.medType ? all.filter(r => r.type === S.medType) : all;
+  const form = formHtml('medical');
+  const filter = types.length > 1 ? `<div class="chips">${['', ...types].map(t => `<button type="button" data-med="${esc(t)}" aria-pressed="${S.medType === t}">${t ? esc(t) : 'ทั้งหมด'}</button>`).join('')}</div>` : '';
+  const hist = history('medical', list, r => [`${esc(r.title)}<small>${esc([r.type, r.place, r.treatment, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.cost !== '' && r.cost != null ? nf(num(r.cost)) + ' บาท' : ''}${r.next ? '<br>นัด ' + th(r.next) : ''}</small>`]);
+  $('#view').innerHTML = S.editing ? form : sos() + form + filter + hist;
+}
+
+function viewSize() {
+  const sizes = latestSizes(), sizeForm = formHtml('size'), noteForm = formHtml('note');
+  if (S.editing) { $('#view').innerHTML = S.editing.kind === 'size' ? sizeForm : noteForm; return; }
+  const noteOpen = S.prefill?.kind === 'note';
+  $('#view').innerHTML = `${sizes.length ? `<div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizeGrid(sizes)}<div class="hint">สีเหลือง = บันทึกเกิน 6 เดือนแล้ว</div></div>` : ''}
+    ${sizeForm}${history('size', rows('size'), r => [`${esc(r.category)}: <b>${esc(r.size)}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}
+    <div class="card"><details ${noteOpen ? 'open' : ''}><summary>📝 บันทึกอื่นๆ (${rows('note').length})</summary>${noteForm.replace('class="card"', '')}</details></div>
+    ${rows('note').length ? history('note', rows('note'), r => [`${esc(r.title || r.detail)}<small>${esc([r.category, r.title ? r.detail : ''].filter(Boolean).join(' · '))}</small>`, th(r.date)]) : ''}`;
+}
+
+function csv() {
+  const q = v => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+  const blocks = Object.keys(FORMS).map(kind => {
+    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0])]);
+    return [q(TITLES[kind]), cols.map(q).join(','), ...rows(kind).map(r => cols.map(c => q(r[c])).join(','))].join('\n');
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + blocks.join('\n\n')], { type: 'text/csv' }));
+  a.download = `BamBam_${today()}.csv`;
+  a.click();
+}
+function viewSettings() {
+  const p = S.data.profile;
+  $('#view').innerHTML = `<div class="card"><h2>🎨 ธีม</h2><div class="seg"><button type="button" data-theme-set="pink" aria-pressed="${theme() === 'pink'}">🌸 ชมพู</button><button type="button" data-theme-set="blue" aria-pressed="${theme() === 'blue'}">🐬 ฟ้า</button></div></div>
+    <form class="card" id="pf"><h2>ข้อมูลของน้อง</h2>${PROFILE.map(([k, n, type]) => field([k, n, type], p[k] ?? '')).join('')}<button class="primary">บันทึก</button></form>
+    <div class="card"><h2>ข้อมูล</h2><div class="row"><button type="button" id="reload">โหลดใหม่</button><button type="button" id="export">สำรองเป็น CSV</button></div>
+    <button type="button" class="link" id="logout">ตัดการเชื่อมต่อเครื่องนี้</button><div class="hint">เวอร์ชัน ${VERSION}</div></div>`;
+  $$('[data-theme-set]').forEach(b => b.onclick = () => { store.set('theme', b.dataset.themeSet); applyTheme(); viewSettings(); });
+  $('#pf').onsubmit = async e => {
+    e.preventDefault();
+    const profile = {};
+    for (const [k] of PROFILE) profile[k] = $('#f_' + k).value.trim();
+    if (!profile.birth) return toast('ใส่วันเกิด');
+    try { await api('saveProfile', { profile }); render(); toast('บันทึกแล้ว'); } catch (err) { toast(err.message); }
+  };
+  $('#reload').onclick = () => refresh(true);
+  $('#export').onclick = csv;
+  $('#logout').onclick = e => {
+    if (!e.target.dataset.sure) { e.target.dataset.sure = '1'; e.target.textContent = 'แตะอีกครั้งเพื่อยืนยัน'; return; }
+    store.set('cfg', null); store.set('data', null); S.cfg = S.data = null; go('home');
+  };
+}
+
+function setup() {
+  $('#view').innerHTML = `<form class="card" id="f"><h2>ตั้งค่าครั้งแรก</h2>
+  <label for="url">ลิงก์ Web app จาก Apps Script</label><input id="url" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+  <label for="key">รหัส (APP_KEY)</label><input id="key" type="password" required autocomplete="off">
+  <button class="primary">เชื่อมต่อ</button><div class="hint">เก็บไว้ในเครื่องนี้เท่านั้น</div></form>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const url = $('#url').value.trim();
+    if (!/^https:\/\/script\.google\.com\//.test(url)) return toast('ลิงก์ต้องขึ้นต้นด้วย https://script.google.com/');
+    S.cfg = { url, key: $('#key').value };
+    try { await api('load'); store.set('cfg', S.cfg); render(); }
+    catch (err) { S.cfg = null; toast('เชื่อมต่อไม่ได้: ' + err.message); }
+  };
+}
+
+function header() {
+  const p = S.data?.profile;
+  if (p?.birth) {
+    const a = Calc.age(p.birth, today());
+    $('#age').textContent = `${a.y} ขวบ ${a.m} เดือน ${a.d} วัน`;
+  } else $('#age').textContent = '';
+  // รูปน้องเก็บใน Sheet ส่วนตัว ไม่อยู่ในโค้ดสาธารณะ
+  const photo = /^data:image\//.test(p?.avatar || '') ? p.avatar : 'icon-180.png';
+  if ($('#avatar').src !== photo) { $('#avatar').src = photo; $('#touch').href = photo; }
+}
+function render() {
+  const ready = S.cfg && S.data;
+  header();
+  $('#gear').hidden = !ready;
+  $('#nav').innerHTML = !ready ? '' : [['home', '🏠', 'หน้าแรก'], ['growth', '📏', 'เติบโต'], ['vaccine', '💉', 'วัคซีน'], ['health', '🏥', 'สุขภาพ'], ['size', '👕', 'ขนาด']].map(([k, i, n]) => `<button type="button" data-go="${k}" aria-pressed="${S.tab === k}"><i>${i}</i>${n}</button>`).join('');
+  if (!S.cfg) return setup();
+  if (!S.data) { $('#view').innerHTML = '<div class="card">กำลังโหลดข้อมูล…</div>'; return; }
+  if (!birth()) { viewSettings(); return; }
+  ({ home: viewHome, growth: viewGrowth, vaccine: viewVaccine, health: viewHealth, size: viewSize, settings: viewSettings })[S.tab]();
+  bindForm();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-med],[data-plan],[data-size],[data-tip],#more,#themeBtn,#gear');
+  if (!t) return;
+  const d = t.dataset;
+  const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
+  if (t.id === 'themeBtn') { store.set('theme', theme() === 'pink' ? 'blue' : 'pink'); applyTheme(); if (S.tab === 'settings') redraw(); }
+  else if (!S.cfg || !S.data) return;
+  else if (t.id === 'gear') go('settings');
+  else if (d.go) go(d.go);
+  else if (d.edit) { S.editing = { kind: d.edit, row: S.data[d.edit].find(r => r.id === d.id) }; render(); scrollTo(0, 0); }
+  else if (d.metric) { S.metric = d.metric; redraw(); }
+  else if (d.range) { S.range = d.range; redraw(); }
+  else if (d.med !== undefined) { S.medType = d.med; redraw(); }
+  else if (d.plan) { S.prefill = { kind: 'vaccine', row: { vaccine: d.plan, date: today() } }; render(); $('#form').scrollIntoView(); }
+  else if (d.size) {
+    const last = latestSizes().find(r => r.category === d.size);
+    S.tab = 'size'; S.editing = null; S.prefill = { kind: 'size', row: { category: last.category, brand: last.brand } }; render(); $('#form').scrollIntoView();
+  }
+  else if (d.tip) $('#tip').textContent = d.tip;
+  else if (t.id === 'more') { S.shown += 40; redraw(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('li.tap')) e.target.click(); });
+
+async function refresh(say) {
+  if (!S.cfg) return;
+  try {
+    await api('load');
+    // ไม่วาดทับฟอร์มที่กำลังพิมพ์อยู่
+    if (say || !document.activeElement?.matches('input,textarea,select')) render();
+    if (say) toast('โหลดข้อมูลล่าสุดแล้ว');
+  } catch (e) { toast('ออฟไลน์ — แสดงข้อมูลที่เก็บไว้ในเครื่อง'); }
+}
+
+applyTheme();
+render();
+refresh();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
