@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '16';
+const VERSION = '17';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,7 +20,6 @@ const STALE_DAYS = 180, MEASURE_DAYS = 90, SOON_DAYS = 45;
 
 const SIZE_CATS = ['รองเท้า', 'ความยาวเท้า (ซม.)', 'เสื้อ', 'กางเกง', 'กระโปรง / ชุด', 'ชุดนักเรียน', 'ชุดว่ายน้ำ', 'ถุงเท้า', 'ชุดชั้นใน', 'หมวก'];
 const MED_TYPES = ['เจ็บป่วย', 'ตรวจสุขภาพ', 'ทันตกรรม', 'สายตา', 'แพ้ยา / แพ้อาหาร', 'อุบัติเหตุ', 'ผ่าตัด / นอน รพ.', 'นัดหมอ'];
-const NOTE_CATS = ['พัฒนาการ', 'การเรียน', 'กีฬา / ดนตรี', 'ของชอบ', 'ความทรงจำ'];
 // วัคซีนพื้นฐานของเด็กไทย — เป็นรายการช่วยจำ ให้เทียบกับสมุดวัคซีนจริง
 const PLAN = [
   ['BCG', 'แรกเกิด'], ['ตับอักเสบบี (HB) เข็มแรกเกิด', 'แรกเกิด'],
@@ -88,7 +87,13 @@ function toast(msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => { t.hidden = true; }, 4000);
 }
-function go(tab) { S.ins = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
+const BACK = '<button type="button" class="back" data-back>‹ ย้อนกลับ</button>';
+function goBack() {
+  if (S.tab === 'settings') S.tab = S.from || 'home';
+  S.editing = null; S.ins = null; S.prefill = null;
+  render(); scrollTo(0, S.backY || 0);
+}
+function go(tab) { if (tab === 'settings' && S.tab !== 'settings') { S.from = S.tab; S.backY = scrollY; } S.ins = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
 
 /* ---------- ฟอร์มกลาง: เพิ่ม/แก้/ลบ ใช้ร่วมกันทุกประเภท ---------- */
 function field(f, v) {
@@ -109,7 +114,7 @@ const FORMS = {
   vaccine: () => [['vaccine', 'วัคซีน', 'select', [...PLAN.map(p => p[0]), ...EXTRA_VACCINES, ...rows('vaccine').map(r => r.vaccine)]], ['date', 'วันที่ฉีด', 'date'], ['place', 'สถานที่ฉีด'], ['brand', 'ยี่ห้อ / ล็อต'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'อาการหลังฉีด / หมายเหตุ']],
   medical: () => [['type', 'ประเภท', 'select', [...MED_TYPES, ...rows('medical').map(r => r.type)]], ['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
   size: () => [['category', 'ของอะไร (เช่น รองเท้า, กางเกงพละ)'], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
-  note: () => [['category', 'หมวด', 'select', [...NOTE_CATS, ...rows('note').map(r => r.category)]], ['date', 'วันที่', 'date'], ['title', 'หัวข้อ'], ['detail', 'รายละเอียด', 'textarea']]
+  note: () => [['date', 'วันที่', 'date'], ['title', 'หัวข้อ'], ['detail', 'รายละเอียด', 'textarea']]
 };
 const REQUIRED = {
   growth: r => (r.weight || r.height || r.head) ? '' : 'ใส่น้ำหนักหรือส่วนสูงอย่างน้อย 1 อย่าง',
@@ -123,7 +128,7 @@ const TITLES = { growth: 'น้ำหนัก / ส่วนสูง', vaccin
 function formHtml(kind) {
   const old = S.editing?.kind === kind ? S.editing.row : null;
   const base = old || { date: today(), ...(S.prefill?.kind === kind ? S.prefill.row : {}) };
-  return `<form class="card" id="form" data-kind="${kind}" novalidate><h2>${old ? '✏️ แก้ไข' : '➕ เพิ่ม'}${TITLES[kind]}</h2>
+  return `<form class="card" id="form" data-kind="${kind}" novalidate>${old ? BACK : ''}<h2>${old ? '✏️ แก้ไข' : '➕ เพิ่ม'}${TITLES[kind]}</h2>
     ${kind === 'growth' ? '<div class="hint">กรอกเฉพาะที่วัด เช่น น้ำหนักอย่างเดียวก็ได้ ช่องที่เว้นว่างไม่บังคับ</div>' : ''}
     ${FORMS[kind]().map(f => field(f, base[f[0]] ?? '')).join('')}
     <button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
@@ -149,6 +154,7 @@ function bindForm() {
     if (long) return toast(long);
     const row = { id: rid };
     if (kind === 'growth') row.head = old?.head ?? '';
+    if (kind === 'note') row.category = old?.category ?? '';
     for (const [name, , type] of FORMS[kind]()) {
       let v = $('#f_' + name).value.trim();
       if (type === 'select' && v === OTHER) v = $('#f_' + name + '_o').value.trim();
@@ -161,7 +167,7 @@ function bindForm() {
     }
     const miss = REQUIRED[kind](row);
     if (miss) return toast(miss);
-    if (!row.date) return toast('ใส่วันที่');
+    if (!row.date && (kind === 'growth' || kind === 'vaccine')) return toast('ใส่วันที่');
     if (row.date > today()) return toast('วันที่อยู่ในอนาคต (ใช้ปี ค.ศ. ในช่องวันที่)');
     send('save', { kind, row }, 'บันทึกแล้ว');
   };
@@ -421,14 +427,14 @@ function viewSize() {
   const body = S.log === 'size'
     ? `${sizes.length ? `<div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizeGrid(sizes)}<div class="hint">สีเหลือง = บันทึกเกิน 6 เดือนแล้ว</div></div>` : ''}
       ${formHtml('size')}${history('size', rows('size'), r => [`${esc(r.category)}: <b>${esc(r.size)}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`
-    : `${formHtml('note')}${history('note', notes, r => [`${esc(r.title || r.detail)}<small>${esc([r.category, r.title ? r.detail : ''].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`;
+    : `${formHtml('note')}${history('note', notes, r => [`${esc(r.title || r.detail)}<small>${esc(r.title ? r.detail : '')}</small>`, th(r.date)])}`;
   $('#view').innerHTML = seg + body;
 }
 
 function csv() {
   const q = v => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
   const blocks = Object.keys(FORMS).map(kind => {
-    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0]), ...(kind === 'growth' ? ['head'] : [])]);
+    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0]), ...(kind === 'growth' ? ['head'] : kind === 'note' ? ['category'] : [])]);
     return [q(TITLES[kind]), cols.map(q).join(','), ...rows(kind).map(r => cols.map(c => q(r[c])).join(','))].join('\n');
   });
   const table = (title, lines) => lines.length ? [[q(title), ...lines.map(l => l.map(q).join(','))].join('\n')] : [];
@@ -443,7 +449,7 @@ function csv() {
 }
 function viewSettings() {
   const p = S.data.profile;
-  $('#view').innerHTML = `<div class="card"><h2>🎨 ธีม</h2><div class="seg"><button type="button" data-theme-set="pink" aria-pressed="${theme() === 'pink'}">🌸 ชมพู</button><button type="button" data-theme-set="blue" aria-pressed="${theme() === 'blue'}">🐬 ฟ้า</button></div></div>
+  $('#view').innerHTML = `${birth() ? BACK : ''}<div class="card"><h2>🎨 ธีม</h2><div class="seg"><button type="button" data-theme-set="pink" aria-pressed="${theme() === 'pink'}">🌸 ชมพู</button><button type="button" data-theme-set="blue" aria-pressed="${theme() === 'blue'}">🐬 ฟ้า</button></div></div>
     <form class="card" id="pf"><h2>ข้อมูลของน้อง</h2>${PROFILE.map(([k, n, type]) => field([k, n, type], p[k] ?? '')).join('')}<button class="primary">บันทึก</button></form>
     <div class="card"><h2>ข้อมูล</h2><div class="row"><button type="button" id="reload">โหลดใหม่</button><button type="button" id="export">สำรองเป็น CSV</button></div>
     <div class="hint">CSV มีข้อมูลฉุกเฉินและเลขกรมธรรม์ เก็บในที่ส่วนตัว · ไม่รวมรูปภาพ</div>
@@ -506,13 +512,14 @@ function limitBlock(label, v) {
 function policyCard(x) {
   const item = (label, html) => html ? `<dt>${label}</dt><dd>${html}</dd>` : '';
   const tag = d => d ? ` <span class="tag ${dueTag(d)[0]}">${dueTag(d)[1]}</span>` : '';
-  const limits = INS_LIMITS.map(([k, n]) => limitBlock(n, x[k])).join('') + limitBlock(INS_OTHER, x.limitOther);
+  const limits = INS_LIMITS.filter(([k]) => k !== 'total').map(([k, n]) => limitBlock(n, x[k])).join('') + limitBlock(INS_OTHER, x.limitOther);
   const pay = item('เบี้ยต่องวด', x.premium && `${money(x.premium)}${x.freq ? ' · ' + esc(x.freq) : ''}`) + item('จ่ายครั้งถัดไป', x.due && th(x.due) + tag(x.due)) + item('คุ้มครองถึง', x.end && th(x.end) + tag(x.end));
   const other = item('เลขกรมธรรม์', esc(x.policy)) + item('ตัวแทน', [esc(x.agent), x.agentTel && phone(x.agentTel)].filter(Boolean).join('<br>')) + item('สายด่วน', x.hotline && phone(x.hotline)) + item('หมายเหตุ', esc(x.note).replace(/\n/g, '<br>'));
   const block = (title, body) => body ? `<h3>${title}</h3><dl>${body}</dl>` : '';
   return `<div class="card ins"><h2>🛡️ ${esc(x.company)}</h2>${x.plan ? `<div class="hint">${esc(x.plan)}</div>` : ''}
-    ${limits ? `<h3>วงเงิน (บาท)</h3>${limits}` : ''}${block('การจ่ายเบี้ย', pay)}${block('ข้อมูลอื่น', other)}
-    <div class="row" style="margin-top:10px"><button type="button" data-ins="${x.n}">✏️ แก้ไข</button>${x.due && FREQ[x.freq] ? `<button type="button" data-paid="${x.n}">✓ จ่ายงวดนี้แล้ว</button>` : ''}</div></div>`;
+    ${limitBlock(INS_LIMITS[0][1], x.total)}${block('การจ่ายเบี้ย', pay)}
+    <details><summary>รายละเอียด</summary>${limits ? `<h3>วงเงิน (บาท)</h3>${limits}` : ''}${block('ข้อมูลอื่น', other)}
+    <div class="row" style="margin-top:10px"><button type="button" data-ins="${x.n}">✏️ แก้ไข</button>${x.due && FREQ[x.freq] ? `<button type="button" data-paid="${x.n}">✓ จ่ายงวดนี้แล้ว</button>` : ''}</div></details></div>`;
 }
 
 async function saveKeys(profile) {
@@ -532,7 +539,7 @@ function compareCard() {
 
 function viewIns() {
   const list = policies(), old = list.find(x => x.n === S.ins);
-  const form = `<form class="${old ? 'card' : ''}" id="insf" novalidate>${old ? '<h2>✏️ แก้ไขกรมธรรม์</h2>' : ''}<div class="hint">ช่องวงเงินใส่ตัวเลขอย่างเดียว หรือหลายบรรทัดแบบ "ชื่อ = จำนวน"</div>
+  const form = `<form class="${old ? 'card' : ''}" id="insf" novalidate>${old ? BACK : ''}${old ? '<h2>✏️ แก้ไขกรมธรรม์</h2>' : ''}<div class="hint">ช่องวงเงินใส่ตัวเลขอย่างเดียว หรือหลายบรรทัดแบบ "ชื่อ = จำนวน"</div>
     ${INS_FIELDS().map(f => field(f, old?.[f[0]] ?? '')).join('')}<button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
     ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="insCancel">ยกเลิก</button><button type="button" id="insRemove" class="danger">ลบกรมธรรม์นี้</button></div>' : ''}</form>`;
   $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + compareCard() + list.map(policyCard).join('') + `<div class="card"><details${list.length ? '' : ' open'}><summary>➕ เพิ่มกรมธรรม์</summary>${form}</details></div>`;
@@ -623,7 +630,7 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-paid],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-paid],[data-back],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -631,7 +638,8 @@ document.addEventListener('click', e => {
   else if (!S.cfg || !S.data) return;
   else if (t.id === 'gear') go('settings');
   else if (d.go) { if (d.logTo) S.log = d.logTo; go(d.go); }
-  else if (d.edit) { S.editing = { kind: d.edit, row: S.data[d.edit].find(r => r.id === d.id) }; render(); scrollTo(0, 0); }
+  else if ('back' in d) goBack();
+  else if (d.edit) { S.backY = scrollY; S.editing = { kind: d.edit, row: S.data[d.edit].find(r => r.id === d.id) }; render(); scrollTo(0, 0); }
   else if (d.metric) { S.metric = d.metric; redraw(); }
   else if (d.range) { S.range = d.range; redraw(); }
   else if (d.view) { S.view = d.view; redraw(); }
@@ -645,7 +653,7 @@ document.addEventListener('click', e => {
   else if (d.tip) $('#tip').textContent = d.tip;
   else if (d.doc) { S.doc = S.doc === d.doc ? null : d.doc; S.zoom = false; redraw(); }
   else if (d.zoom) { S.zoom = !S.zoom; redraw(); }
-  else if (d.ins) { S.ins = d.ins; render(); scrollTo(0, 0); }
+  else if (d.ins) { S.backY = scrollY; S.ins = d.ins; render(); scrollTo(0, 0); }
   else if (d.paid) markPaid(t);
   else if (t.id === 'more') { S.shown += 40; redraw(); }
 });
