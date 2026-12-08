@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1';
+const VERSION = '2';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,6 +47,8 @@ async function api(action, body = {}) {
   const res = await fetch(S.cfg.url, { method: 'POST', body: JSON.stringify({ key: S.cfg.key, action, ...body }) });
   const out = await res.json();
   if (!out.ok) throw new Error(out.error);
+  // แอปอื่นของเจ้าของ (เช่น Car Log) อยู่โดเมนเดียวกันและตอบรูปแบบคล้ายกัน ต้องไม่รับข้อมูลผิดแอป
+  if (!out.data?.profile || !Array.isArray(out.data.growth)) throw new Error('ลิงก์นี้ไม่ใช่ Web app ของ BamBam (อาจเป็นลิงก์ของแอปอื่น)');
   S.data = out.data; store.set('data', out.data);
   return out;
 }
@@ -339,7 +341,7 @@ function viewSettings() {
 function setup() {
   $('#view').innerHTML = `<form class="card" id="f"><h2>ตั้งค่าครั้งแรก</h2>
   <label for="url">ลิงก์ Web app จาก Apps Script</label><input id="url" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
-  <label for="key">รหัส (APP_KEY)</label><input id="key" type="password" required autocomplete="off">
+  <label for="key">รหัส (APP_KEY)</label><input id="key" type="password" required autocomplete="new-password">
   <button class="primary">เชื่อมต่อ</button><div class="hint">เก็บไว้ในเครื่องนี้เท่านั้น</div></form>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
