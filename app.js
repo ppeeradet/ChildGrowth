@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '12';
+const VERSION = '13';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,7 +105,7 @@ function field(f, v) {
   return `${lab}<input id="${id}" ${type === 'number' ? 'inputmode="decimal" class="big"' : ''} value="${esc(v)}">`;
 }
 const FORMS = {
-  growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['head', 'รอบศีรษะ (ซม.)'], ['note', 'หมายเหตุ']],
+  growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['note', 'หมายเหตุ']],
   vaccine: () => [['vaccine', 'วัคซีน', 'select', [...PLAN.map(p => p[0]), ...EXTRA_VACCINES, ...rows('vaccine').map(r => r.vaccine)]], ['date', 'วันที่ฉีด', 'date'], ['place', 'สถานที่ฉีด'], ['brand', 'ยี่ห้อ / ล็อต'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'อาการหลังฉีด / หมายเหตุ']],
   medical: () => [['type', 'ประเภท', 'select', [...MED_TYPES, ...rows('medical').map(r => r.type)]], ['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
   size: () => [['category', 'ของอะไร', 'select', [...SIZE_CATS, ...rows('size').map(r => r.category)]], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
@@ -146,6 +146,7 @@ function bindForm() {
   form.onsubmit = e => {
     e.preventDefault();
     const row = { id: rid };
+    if (kind === 'growth') row.head = old?.head ?? '';
     for (const [name, , type] of FORMS[kind]()) {
       let v = $('#f_' + name).value.trim();
       if (type === 'select' && v === OTHER) v = $('#f_' + name + '_o').value.trim();
@@ -331,7 +332,7 @@ function chart() {
 function viewGrowth() {
   const seg = (key, list) => `<div class="seg">${list.map(([v, n]) => `<button type="button" data-${key}="${v}" aria-pressed="${S[key] === v}">${n}</button>`).join('')}</div>`;
   const form = formHtml('growth');
-  const graph = `<div class="card"><h2>📈 การเติบโตเทียบเกณฑ์</h2>${seg('metric', [['height', 'ส่วนสูง'], ['weight', 'น้ำหนัก'], ['bmi', 'BMI'], ['head', 'รอบศีรษะ']])}${seg('view', [['chart', '📈 กราฟ'], ['table', '📋 ตาราง']])}${S.view === 'chart' ? seg('range', [['recent', '3 ปีล่าสุด'], ['all', 'ตั้งแต่เกิด']]) + chart() : pctTable()}${S.metric === 'weight' ? '<div class="hint">WHO มีเกณฑ์น้ำหนักตามอายุถึง 10 ปี หลังจากนั้นให้ดู BMI</div>' : ''}</div>`;
+  const graph = `<div class="card"><h2>📈 การเติบโตเทียบเกณฑ์</h2>${seg('metric', [['height', 'ส่วนสูง'], ['weight', 'น้ำหนัก'], ['bmi', 'BMI'], ...(S.data.growth.some(r => r.head > 0) ? [['head', 'รอบศีรษะ']] : [])])}${seg('view', [['chart', '📈 กราฟ'], ['table', '📋 ตาราง']])}${S.view === 'chart' ? seg('range', [['recent', '3 ปีล่าสุด'], ['all', 'ตั้งแต่เกิด']]) + chart() : pctTable()}${S.metric === 'weight' ? '<div class="hint">WHO มีเกณฑ์น้ำหนักตามอายุถึง 10 ปี หลังจากนั้นให้ดู BMI</div>' : ''}</div>`;
   const hist = history('growth', rows('growth'), r => {
     const a = Calc.age(birth(), r.date), b = Calc.bmi(num(r.weight), num(r.height));
     return [`${th(r.date)}<small>${a.y} ปี ${a.m} เดือน${r.note ? ' · ' + esc(r.note) : ''}</small>`, `${r.height ? short(r.height) + ' ซม.' : ''} ${r.weight ? short(r.weight) + ' กก.' : ''}<small>${b ? 'BMI ' + nf(b, 1) : ''}${r.head ? ' รอบศีรษะ ' + short(r.head) : ''}</small>`];
