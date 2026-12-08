@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '9';
+const VERSION = '10';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -82,7 +82,7 @@ function field(f, v) {
     const opts = uniq([...list, v]);
     return `${lab}<select id="${id}">${v ? '' : '<option value="">— เลือก —</option>'}${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}<option>${OTHER}</option></select><input id="${id}_o" hidden placeholder="พิมพ์เอง" maxlength="100" style="margin-top:6px">`;
   }
-  if (type === 'textarea') return `${lab}<textarea id="${id}" rows="2">${esc(v)}</textarea>`;
+  if (type === 'textarea') return `${lab}<textarea id="${id}" rows="${Math.min(10, Math.max(2, String(v).split('\n').length))}">${esc(v)}</textarea>`;
   if (type === 'tel') return `${lab}<input type="tel" id="${id}" value="${esc(v)}">`;
   if (type === 'rel') return `${lab}<input id="${id}" list="relations" value="${esc(v)}" placeholder="เลือกหรือพิมพ์เอง"><datalist id="relations">${RELATIONS.map(r => `<option value="${r}">`).join('')}</datalist>`;
   if (type === 'date') return `${lab}<input type="date" id="${id}" value="${esc(v)}">`;
@@ -419,9 +419,10 @@ function viewSettings() {
 /* ---------- ประกันสุขภาพ ---------- */
 // เก็บในแท็บ ข้อมูลส่วนตัว เป็น key ins{n}_{ช่อง} จึงไม่ต้องแก้ Apps Script / Deploy ใหม่
 const INS_LIMITS = [['total', 'วงเงินคุ้มครองรวม'], ['room', 'ค่าห้อง + อาหาร ต่อวัน'], ['ipd', 'ผู้ป่วยใน (IPD)'], ['opd', 'ผู้ป่วยนอก (OPD)'], ['surgery', 'ค่าผ่าตัด'], ['accident', 'อุบัติเหตุ'], ['critical', 'โรคร้ายแรง'], ['dental', 'ทันตกรรม']];
+const INS_OTHER = 'ชดเชยรายวัน / อื่นๆ';
 const FREQ = { 'รายปี': 12, 'ราย 6 เดือน': 6, 'ราย 3 เดือน': 3, 'รายเดือน': 1 };
 const INS_FIELDS = () => [['company', 'บริษัทประกัน'], ['plan', 'แผน / ชื่อกรมธรรม์'], ['policy', 'เลขกรมธรรม์'],
-  ...INS_LIMITS.map(([k, n]) => [k, `${n} (บาท)`]), ['limitOther', 'วงเงินส่วนอื่นๆ', 'textarea'],
+  ...INS_LIMITS.map(([k, n]) => [k, `${n} (บาท)`, 'textarea']), ['limitOther', INS_OTHER, 'textarea'],
   ['premium', 'เบี้ยประกันต่องวด (บาท)'], ['freq', 'งวดการจ่าย', 'select', Object.keys(FREQ)], ['due', 'กำหนดจ่ายครั้งถัดไป', 'date'], ['end', 'วันสิ้นสุดความคุ้มครอง', 'date'],
   ['agent', 'ตัวแทน (ชื่อ)'], ['agentTel', 'เบอร์ตัวแทน', 'tel'], ['hotline', 'เบอร์บริษัท / สายด่วน', 'tel'], ['note', 'อื่นๆ (ข้อยกเว้น, ระยะรอคอย, วิธีเคลม)', 'textarea']];
 
@@ -443,15 +444,24 @@ function dueTag(date) {
   return left < 0 ? ['over', `เลยกำหนด ${-left} วัน`] : left <= SOON_DAYS ? ['soon', left ? `อีก ${left} วัน` : 'วันนี้'] : ['ok', `อีก ${left} วัน`];
 }
 
+// ช่องวงเงิน: บรรทัดละรายการ "ชื่อ = จำนวน"; บรรทัดที่ไม่มี = เป็นหมายเหตุ
+function limitBlock(label, v) {
+  if (!v) return '';
+  const lines = String(v).split('\n').map(l => l.trim()).filter(Boolean);
+  const kv = (n, a) => `<div class="kv"><span>${n}</span><b>${a}</b></div>`;
+  if (lines.length === 1 && !lines[0].includes(' = ')) return `<div class="lim">${kv(`<em>${label}</em>`, money(lines[0]))}</div>`;
+  return `<div class="lim"><em>${label}</em>${lines.map(l => { const i = l.indexOf(' = '); return i < 0 ? `<small>${esc(l)}</small>` : kv(esc(l.slice(0, i)), money(l.slice(i + 3))); }).join('')}</div>`;
+}
+
 function policyCard(x) {
   const item = (label, html) => html ? `<dt>${label}</dt><dd>${html}</dd>` : '';
   const tag = d => d ? ` <span class="tag ${dueTag(d)[0]}">${dueTag(d)[1]}</span>` : '';
-  const limits = INS_LIMITS.map(([k, n]) => item(n, x[k] && money(x[k]))).join('') + item('อื่นๆ', esc(x.limitOther).replace(/\n/g, '<br>'));
+  const limits = INS_LIMITS.map(([k, n]) => limitBlock(n, x[k])).join('') + limitBlock(INS_OTHER, x.limitOther);
   const pay = item('เบี้ยต่องวด', x.premium && `${money(x.premium)}${x.freq ? ' · ' + esc(x.freq) : ''}`) + item('จ่ายครั้งถัดไป', x.due && th(x.due) + tag(x.due)) + item('คุ้มครองถึง', x.end && th(x.end) + tag(x.end));
   const other = item('เลขกรมธรรม์', esc(x.policy)) + item('ตัวแทน', [esc(x.agent), x.agentTel && phone(x.agentTel)].filter(Boolean).join('<br>')) + item('สายด่วน', x.hotline && phone(x.hotline)) + item('หมายเหตุ', esc(x.note).replace(/\n/g, '<br>'));
   const block = (title, body) => body ? `<h3>${title}</h3><dl>${body}</dl>` : '';
   return `<div class="card ins"><h2>🛡️ ${esc(x.company)}</h2>${x.plan ? `<div class="hint">${esc(x.plan)}</div>` : ''}
-    ${block('วงเงิน (บาท)', limits)}${block('การจ่ายเบี้ย', pay)}${block('ข้อมูลอื่น', other)}
+    ${limits ? `<h3>วงเงิน (บาท)</h3>${limits}` : ''}${block('การจ่ายเบี้ย', pay)}${block('ข้อมูลอื่น', other)}
     <div class="row" style="margin-top:10px"><button type="button" data-ins="${x.n}">✏️ แก้ไข</button>${x.due && FREQ[x.freq] ? `<button type="button" data-paid="${x.n}">✓ จ่ายงวดนี้แล้ว</button>` : ''}</div></div>`;
 }
 
@@ -472,7 +482,7 @@ function compareCard() {
 
 function viewIns() {
   const list = policies(), old = list.find(x => x.n === S.ins);
-  const form = `<form class="card" id="insf" novalidate><h2>${old ? '✏️ แก้ไขกรมธรรม์' : '➕ เพิ่มกรมธรรม์'}</h2>
+  const form = `<form class="card" id="insf" novalidate><h2>${old ? '✏️ แก้ไขกรมธรรม์' : '➕ เพิ่มกรมธรรม์'}</h2><div class="hint">ช่องวงเงินใส่ตัวเลขอย่างเดียว หรือหลายบรรทัดแบบ "ชื่อ = จำนวน"</div>
     ${INS_FIELDS().map(f => field(f, old?.[f[0]] ?? '')).join('')}<button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
     ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="insCancel">ยกเลิก</button><button type="button" id="insRemove" class="danger">ลบกรมธรรม์นี้</button></div>' : ''}</form>`;
   $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + compareCard() + list.map(policyCard).join('') + form;
