@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '11';
+const VERSION = '12';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,7 +105,7 @@ function field(f, v) {
   return `${lab}<input id="${id}" ${type === 'number' ? 'inputmode="decimal" class="big"' : ''} value="${esc(v)}">`;
 }
 const FORMS = {
-  growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['head', 'รอบศีรษะ (ซม.) — ไม่บังคับ'], ['note', 'หมายเหตุ']],
+  growth: () => [['date', 'วันที่วัด', 'date'], ['weight', 'น้ำหนัก (กก.)', 'number'], ['height', 'ส่วนสูง (ซม.)', 'number'], ['head', 'รอบศีรษะ (ซม.)'], ['note', 'หมายเหตุ']],
   vaccine: () => [['vaccine', 'วัคซีน', 'select', [...PLAN.map(p => p[0]), ...EXTRA_VACCINES, ...rows('vaccine').map(r => r.vaccine)]], ['date', 'วันที่ฉีด', 'date'], ['place', 'สถานที่ฉีด'], ['brand', 'ยี่ห้อ / ล็อต'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'อาการหลังฉีด / หมายเหตุ']],
   medical: () => [['type', 'ประเภท', 'select', [...MED_TYPES, ...rows('medical').map(r => r.type)]], ['date', 'วันที่', 'date'], ['title', 'เรื่อง / อาการ'], ['place', 'โรงพยาบาล / คลินิก / หมอ'], ['treatment', 'ยา / การรักษา', 'textarea'], ['cost', 'ค่าใช้จ่าย (บาท)'], ['next', 'นัดครั้งหน้า (ถ้ามี)', 'date'], ['note', 'หมายเหตุ']],
   size: () => [['category', 'ของอะไร', 'select', [...SIZE_CATS, ...rows('size').map(r => r.category)]], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
@@ -124,6 +124,7 @@ function formHtml(kind) {
   const old = S.editing?.kind === kind ? S.editing.row : null;
   const base = old || { date: today(), ...(S.prefill?.kind === kind ? S.prefill.row : {}) };
   return `<form class="card" id="form" data-kind="${kind}" novalidate><h2>${old ? '✏️ แก้ไข' : '➕ เพิ่ม'}${TITLES[kind]}</h2>
+    ${kind === 'growth' ? '<div class="hint">กรอกเฉพาะที่วัด เช่น น้ำหนักอย่างเดียวก็ได้ ช่องที่เว้นว่างไม่บังคับ</div>' : ''}
     ${FORMS[kind]().map(f => field(f, base[f[0]] ?? '')).join('')}
     <button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
     ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="cancel">ยกเลิก</button><button type="button" id="remove" class="danger">ลบรายการนี้</button></div>' : ''}</form>`;
@@ -157,6 +158,7 @@ function bindForm() {
     }
     const miss = REQUIRED[kind](row);
     if (miss) return toast(miss);
+    if (!row.date) return toast('ใส่วันที่');
     if (row.date > today()) return toast('วันที่อยู่ในอนาคต (ใช้ปี ค.ศ. ในช่องวันที่)');
     send('save', { kind, row }, 'บันทึกแล้ว');
   };
