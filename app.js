@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '14';
+const VERSION = '15';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -380,7 +380,8 @@ function sos() {
     const who = [name ? esc(name) : '', rel ? `(${esc(rel)})` : ''].filter(Boolean).join(' ');
     return item(`ติดต่อฉุกเฉิน ${n}`, [who, phone ? tel(phone) : ''].filter(Boolean).join('<br>'));
   });
-  return `<div class="card sos"><h2>🆘 ข้อมูลฉุกเฉิน</h2><dl>${[...basic, ...contacts].join('')}</dl><button type="button" class="link" data-go="settings">แก้ไขข้อมูล</button></div>`;
+  const insured = policies().map(x => item(`ประกัน ${esc(x.company)}`, [x.policy && `กรมธรรม์ ${esc(x.policy)}`, x.hotline && `สายด่วน ${phone(x.hotline)}`].filter(Boolean).join('<br>')));
+  return `<div class="card sos"><h2>🆘 ข้อมูลฉุกเฉิน</h2><dl>${[...basic, ...contacts, ...insured].join('')}</dl><button type="button" class="link" data-go="settings">แก้ไขข้อมูล</button></div>`;
 }
 function viewHealth() {
   const all = rows('medical'), types = uniq(all.map(r => r.type));
@@ -406,11 +407,16 @@ function viewSize() {
 function csv() {
   const q = v => `"${String(v ?? '').replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
   const blocks = Object.keys(FORMS).map(kind => {
-    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0])]);
+    const cols = uniq(['date', ...FORMS[kind]().map(f => f[0]), ...(kind === 'growth' ? ['head'] : [])]);
     return [q(TITLES[kind]), cols.map(q).join(','), ...rows(kind).map(r => cols.map(c => q(r[c])).join(','))].join('\n');
   });
+  const table = (title, lines) => lines.length ? [[q(title), ...lines.map(l => l.map(q).join(','))].join('\n')] : [];
+  const p = S.data.profile;
+  blocks.unshift(...table('ข้อมูลของน้อง', PROFILE.map(([k, n]) => [n, p[k]])));
+  for (const x of policies()) blocks.push(...table(`ประกัน ${x.company}`, INS_FIELDS().map(([k, n]) => [n, x[k]])));
+  blocks.push(...table('สรุปผลประโยชน์ประกัน', String(p.insCompare || '').split('\n').filter(Boolean).map(l => l.split('|'))));
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['﻿' + blocks.join('\n\n')], { type: 'text/csv' }));
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + blocks.join('\n\n')], { type: 'text/csv' }));
   a.download = `BamBam_${today()}.csv`;
   a.click();
 }
@@ -419,6 +425,7 @@ function viewSettings() {
   $('#view').innerHTML = `<div class="card"><h2>🎨 ธีม</h2><div class="seg"><button type="button" data-theme-set="pink" aria-pressed="${theme() === 'pink'}">🌸 ชมพู</button><button type="button" data-theme-set="blue" aria-pressed="${theme() === 'blue'}">🐬 ฟ้า</button></div></div>
     <form class="card" id="pf"><h2>ข้อมูลของน้อง</h2>${PROFILE.map(([k, n, type]) => field([k, n, type], p[k] ?? '')).join('')}<button class="primary">บันทึก</button></form>
     <div class="card"><h2>ข้อมูล</h2><div class="row"><button type="button" id="reload">โหลดใหม่</button><button type="button" id="export">สำรองเป็น CSV</button></div>
+    <div class="hint">CSV มีข้อมูลฉุกเฉินและเลขกรมธรรม์ เก็บในที่ส่วนตัว · ไม่รวมรูปภาพ</div>
     <button type="button" class="link" id="logout">ตัดการเชื่อมต่อเครื่องนี้</button><div class="hint">${S.synced ? `ซิงก์ล่าสุด ${S.synced.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น. · ` : ''}เวอร์ชัน ${VERSION}</div></div>`;
   $$('[data-theme-set]').forEach(b => b.onclick = () => { store.set('theme', b.dataset.themeSet); applyTheme(); viewSettings(); });
   $('#pf').onsubmit = async e => {
@@ -497,15 +504,15 @@ function compareCard() {
   const lines = String(S.data.profile.insCompare || '').split('\n').filter(l => l.includes('|')).map(l => l.split('|'));
   if (lines.length < 2) return '';
   const row = (cells, tag) => `<tr>${cells.map(c => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
-  return `<div class="card"><h2>⚖️ สรุปผลประโยชน์ (บาท)</h2><div class="cmp"><table>${row(lines[0], 'th')}${lines.slice(1).map(l => row(l, 'td')).join('')}</table></div><div class="hint">++ = ยังมีวงเงินหมวดอื่นแยกต่างหาก · ค่ารักษาเบิกรวมกันได้ไม่เกินที่จ่ายจริง</div></div>`;
+  return `<div class="card"><details><summary>⚖️ สรุปผลประโยชน์ (บาท)</summary><div class="cmp"><table>${row(lines[0], 'th')}${lines.slice(1).map(l => row(l, 'td')).join('')}</table></div><div class="hint">++ = ยังมีวงเงินหมวดอื่นแยกต่างหาก · ค่ารักษาเบิกรวมกันได้ไม่เกินที่จ่ายจริง</div></details></div>`;
 }
 
 function viewIns() {
   const list = policies(), old = list.find(x => x.n === S.ins);
-  const form = `<form class="card" id="insf" novalidate><h2>${old ? '✏️ แก้ไขกรมธรรม์' : '➕ เพิ่มกรมธรรม์'}</h2><div class="hint">ช่องวงเงินใส่ตัวเลขอย่างเดียว หรือหลายบรรทัดแบบ "ชื่อ = จำนวน"</div>
+  const form = `<form class="${old ? 'card' : ''}" id="insf" novalidate>${old ? '<h2>✏️ แก้ไขกรมธรรม์</h2>' : ''}<div class="hint">ช่องวงเงินใส่ตัวเลขอย่างเดียว หรือหลายบรรทัดแบบ "ชื่อ = จำนวน"</div>
     ${INS_FIELDS().map(f => field(f, old?.[f[0]] ?? '')).join('')}<button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
     ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="insCancel">ยกเลิก</button><button type="button" id="insRemove" class="danger">ลบกรมธรรม์นี้</button></div>' : ''}</form>`;
-  $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + compareCard() + list.map(policyCard).join('') + form;
+  $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + compareCard() + list.map(policyCard).join('') + `<div class="card"><details${list.length ? '' : ' open'}><summary>➕ เพิ่มกรมธรรม์</summary>${form}</details></div>`;
   const f = $('#insf');
   f.querySelectorAll('select').forEach(sel => sel.onchange = () => { $('#' + sel.id + '_o').hidden = sel.value !== OTHER; });
   const send = async (work, msg) => {
