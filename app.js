@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '10';
+const VERSION = '11';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +43,22 @@ const COVERS = {
   'Tdap (คอตีบ-บาดทะยัก-ไอกรน)': ['คอตีบ-บาดทะยัก (dT)']
 };
 const FLU = 'ไข้หวัดใหญ่ (ประจำปี)';
+// ชื่อภาษาอังกฤษใช้แสดงผลเท่านั้น ข้อมูลใน Sheet เก็บชื่อไทยตามเดิม
+const nums = (th, en, list) => list.map(n => [`${th} ${n}`, `${en}, dose ${n}`]);
+const VACCINE_EN = Object.fromEntries([
+  ['BCG', 'Tuberculosis (BCG)'], ['ตับอักเสบบี (HB) เข็มแรกเกิด', 'Hepatitis B, birth dose'], ['ตับอักเสบบี (HB)', 'Hepatitis B'],
+  ...nums('DTP-HB เข็ม', 'DTP-Hepatitis B', [1, 2, 3]), ...nums('โปลิโอ (OPV) ครั้ง', 'Oral Polio Vaccine (OPV)', [1, 2, 3, 4, 5]),
+  ['โปลิโอชนิดฉีด (IPV)', 'Inactivated Polio Vaccine (IPV)'],
+  ['หัด-คางทูม-หัดเยอรมัน (MMR) เข็ม 1', 'Measles, Mumps, Rubella, dose 1'], ['MMR เข็ม 2', 'Measles, Mumps, Rubella, dose 2'],
+  ['ไข้สมองอักเสบเจอี (JE) เข็ม 1', 'Japanese Encephalitis, dose 1'], ['JE เข็ม 2', 'Japanese Encephalitis, dose 2'],
+  ...nums('DTP กระตุ้น เข็ม', 'DTP booster', [4, 5]), ...nums('HPV เข็ม', 'Human Papillomavirus (HPV)', [1, 2]),
+  ['คอตีบ-บาดทะยัก (dT)', 'Tetanus-Diphtheria (Td)'],
+  ...nums('รวม 6 โรค (DTaP-IPV-Hib-HB) เข็ม', 'Hexavalent (6-in-1)', [1, 2, 3]),
+  ['รวม DTaP-โปลิโอ-Hib เข็ม 4', 'DTaP-IPV-Hib (5-in-1), dose 4'], ['รวม DTaP-โปลิโอ กระตุ้น เข็ม 5', 'DTaP-IPV booster, dose 5'],
+  ['Tdap (คอตีบ-บาดทะยัก-ไอกรน)', 'Tetanus, Diphtheria, Pertussis'],
+  [FLU, 'Influenza (annual)'], ['อีสุกอีใส', 'Varicella (Chickenpox)'], ['ตับอักเสบเอ', 'Hepatitis A'],
+  ['นิวโมคอคคัส (PCV)', 'Pneumococcal Conjugate (PCV)'], ['โรต้า', 'Rotavirus'], ['ไข้เลือดออก', 'Dengue'], ['โควิด-19', 'COVID-19']
+]);
 const EXTRA_VACCINES = [...Object.keys(COVERS), 'ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
 const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ...[1, 2].flatMap(n => [[`contact${n}Name`, `ผู้ติดต่อฉุกเฉิน ${n} — ชื่อ`], [`contact${n}Rel`, 'ความสัมพันธ์', 'rel'], [`contact${n}`, 'เบอร์โทร', 'tel']])];
 const RELATIONS = ['พ่อ', 'แม่', 'ปู่', 'ย่า', 'ตา', 'ยาย', 'ลุง', 'ป้า', 'น้า', 'อา', 'พี่', 'ครู'];
@@ -80,7 +96,7 @@ function field(f, v) {
   const lab = `<label for="${id}">${label}</label>`;
   if (type === 'select') {
     const opts = uniq([...list, v]);
-    return `${lab}<select id="${id}">${v ? '' : '<option value="">— เลือก —</option>'}${opts.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}<option>${OTHER}</option></select><input id="${id}_o" hidden placeholder="พิมพ์เอง" maxlength="100" style="margin-top:6px">`;
+    return `${lab}<select id="${id}">${v ? '' : '<option value="">— เลือก —</option>'}${opts.map(o => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(VACCINE_EN[o] ? `${o} — ${VACCINE_EN[o]}` : o)}</option>`).join('')}<option>${OTHER}</option></select><input id="${id}_o" hidden placeholder="พิมพ์เอง" maxlength="100" style="margin-top:6px">`;
   }
   if (type === 'textarea') return `${lab}<textarea id="${id}" rows="${Math.min(10, Math.max(2, String(v).split('\n').length))}">${esc(v)}</textarea>`;
   if (type === 'tel') return `${lab}<input type="tel" id="${id}" value="${esc(v)}">`;
@@ -207,12 +223,13 @@ function upcoming() {
   if (!last(r => r.vaccine === 'ไข้เลือดออก')) out.push({ name: 'ไข้เลือดออก', title: 'ไข้เลือดออก (วัคซีนเสริม)', due: null, hint: 'ปรึกษาหมอว่าเหมาะกับน้องหรือไม่' });
   return out.sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));
 }
+const enLine = name => VACCINE_EN[name] ? `<small class="en">${VACCINE_EN[name]}</small>` : '';
 function upcomingCard() {
   const t = today();
   return `<div class="card"><h2>📅 ควรฉีดต่อไป</h2><ul>${upcoming().map(u => {
     const left = u.due && Calc.days(t, u.due);
     const [cls, tag] = !u.due ? ['none', 'ถามหมอ'] : left <= 0 ? ['soon', 'ถึงช่วงแล้ว'] : left <= SOON_DAYS ? ['soon', `อีก ${left} วัน`] : ['none', th(u.due)];
-    return `<li class="tap" tabindex="0" role="button" data-plan="${esc(u.name)}"><span>${esc(u.title)}<small>${esc(u.hint)}</small></span><span><span class="tag ${cls}">${tag}</span></span></li>`;
+    return `<li class="tap" tabindex="0" role="button" data-plan="${esc(u.name)}"><span>${esc(u.title)}${enLine(u.name)}<small>${esc(u.hint)}</small></span><span><span class="tag ${cls}">${tag}</span></span></li>`;
   }).join('')}</ul><div class="hint">แตะรายการเมื่อฉีดแล้วเพื่อบันทึก · ช่วงอายุเป็นเกณฑ์ทั่วไป ให้หมอยืนยันก่อนฉีด</div></div>`;
 }
 function latestSizes() {
@@ -344,8 +361,8 @@ function viewVaccine() {
   const done = PLAN.filter(p => got(p[0])).length;
   const plan = `<div class="card"><details><summary>รายการวัคซีนพื้นฐาน — บันทึกแล้ว ${done}/${PLAN.length}</summary>
     <div class="hint">"ยังไม่บันทึก" ไม่ได้แปลว่ายังไม่ฉีด ให้เทียบกับสมุดวัคซีน แล้วแตะเพื่อบันทึก</div>
-    <ul>${PLAN.map(([name, when, future]) => { const r = got(name); return `<li class="tap" tabindex="0" role="button" data-plan="${esc(name)}"><span>${esc(name)}<small>${when}</small></span><span><span class="tag ${r ? 'ok' : future ? 'soon' : 'none'}">${r ? '✓ ' + th(r.date) : future ? 'ยังไม่ถึง / รอบันทึก' : 'ยังไม่บันทึก'}</span></span></li>`; }).join('')}</ul></details></div>`;
-  const hist = history('vaccine', list, r => [`${esc(r.vaccine)}<small>${esc([r.place, r.brand, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.next ? 'นัด ' + th(r.next) : ''}</small>`]);
+    <ul>${PLAN.map(([name, when, future]) => { const r = got(name); return `<li class="tap" tabindex="0" role="button" data-plan="${esc(name)}"><span>${esc(name)}${enLine(name)}<small>${when}</small></span><span><span class="tag ${r ? 'ok' : future ? 'soon' : 'none'}">${r ? '✓ ' + th(r.date) : future ? 'ยังไม่ถึง / รอบันทึก' : 'ยังไม่บันทึก'}</span></span></li>`; }).join('')}</ul></details></div>`;
+  const hist = history('vaccine', list, r => [`${esc(r.vaccine)}${enLine(r.vaccine)}<small>${esc([r.place, r.brand, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.next ? 'นัด ' + th(r.next) : ''}</small>`]);
   $('#view').innerHTML = S.editing ? form : docsCard() + upcomingCard() + plan + form + hist;
 }
 
