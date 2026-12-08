@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '20';
+const VERSION = '21';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -116,12 +116,13 @@ const FORMS = {
   size: () => [['category', 'ของอะไร (เช่น รองเท้า, กางเกงพละ)'], ['size', 'ขนาด (เช่น 33 EU, 21 ซม., เบอร์ 10)'], ['brand', 'ยี่ห้อ / รุ่น'], ['date', 'วันที่วัดหรือซื้อ', 'date'], ['note', 'หมายเหตุ (เช่น เผื่อโต, คับ)']],
   note: () => [['date', 'วันที่', 'date'], ['title', 'หัวข้อ'], ['detail', 'รายละเอียด', 'textarea']]
 };
+const filled = (r, keys) => keys.some(k => r[k] !== '' && r[k] != null) ? '' : 'กรอกอย่างน้อย 1 ช่อง';
 const REQUIRED = {
   growth: r => (r.weight || r.height || r.head) ? '' : 'ใส่น้ำหนักหรือส่วนสูงอย่างน้อย 1 อย่าง',
   vaccine: r => r.vaccine ? '' : 'เลือกวัคซีน',
-  medical: r => r.title ? '' : 'ใส่เรื่องหรืออาการ',
-  size: r => r.category && r.size ? '' : 'ใส่ชื่อของและขนาด',
-  note: r => r.title || r.detail ? '' : 'ใส่หัวข้อหรือรายละเอียด'
+  medical: r => filled(r, ['type', 'title', 'place', 'treatment', 'cost', 'next', 'note']),
+  size: r => filled(r, ['category', 'size', 'brand', 'note']),
+  note: r => filled(r, ['title', 'detail'])
 };
 const TITLES = { growth: 'น้ำหนัก / ส่วนสูง', vaccine: 'วัคซีน', medical: 'ประวัติการแพทย์', size: 'ขนาด', note: 'บันทึกอื่นๆ' };
 
@@ -205,7 +206,7 @@ document.addEventListener('input', e => {
 /* ---------- เตือน ---------- */
 function reminders() {
   const t = today(), out = [];
-  for (const [kind, label] of [['vaccine', r => r.vaccine], ['medical', r => r.title]]) {
+  for (const [kind, label] of [['vaccine', r => r.vaccine], ['medical', r => r.title || r.place || r.type || 'นัดหมอ']]) {
     for (const r of rows(kind)) {
       if (!r.next || r.vaccine === FLU) continue;
       const left = Calc.days(t, r.next);
@@ -264,7 +265,7 @@ function upcomingCard() {
 }
 function latestSizes() {
   const map = new Map();
-  for (const r of rows('size')) map.set(r.category, r);
+  for (const r of rows('size')) if (r.category && r.size) map.set(r.category, r);
   const order = c => { const i = SIZE_CATS.indexOf(c); return i < 0 ? 99 : i; };
   return [...map.values()].sort((a, b) => order(a.category) - order(b.category));
 }
@@ -415,7 +416,7 @@ function viewHealth() {
   const list = S.medType ? all.filter(r => r.type === S.medType) : all;
   const form = formHtml('medical');
   const filter = types.length > 1 ? `<div class="chips">${['', ...types].map(t => `<button type="button" data-med="${esc(t)}" aria-pressed="${S.medType === t}">${t ? esc(t) : 'ทั้งหมด'}</button>`).join('')}</div>` : '';
-  const hist = history('medical', list, r => [`${esc(r.title)}<small>${esc([r.type, r.place, r.treatment, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.cost !== '' && r.cost != null ? nf(num(r.cost)) + ' บาท' : ''}${r.next ? '<br>นัด ' + th(r.next) : ''}</small>`]);
+  const hist = history('medical', list, r => { const x = [r.title, r.type, r.place, r.treatment, r.note].filter(Boolean); return [`${esc(x[0] || 'บันทึก')}<small>${esc(x.slice(1).join(' · '))}</small>`, `${th(r.date)}<small>${r.cost !== '' && r.cost != null ? nf(num(r.cost)) + ' บาท' : ''}${r.next ? '<br>นัด ' + th(r.next) : ''}</small>`]; });
   $('#view').innerHTML = S.editing ? form : sos() + form + filter + hist;
 }
 
@@ -426,7 +427,7 @@ function viewSize() {
   const seg = `<div class="seg">${[['size', '👕 ขนาด'], ['note', '📝 เรื่องอื่นๆ']].map(([v, n]) => `<button type="button" data-log="${v}" aria-pressed="${S.log === v}">${n} (${rows(v).length})</button>`).join('')}</div>`;
   const body = S.log === 'size'
     ? `${sizes.length ? `<div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizeGrid(sizes)}<div class="hint">สีเหลือง = บันทึกเกิน 6 เดือนแล้ว</div></div>` : ''}
-      ${formHtml('size')}${history('size', rows('size'), r => [`${esc(r.category)}: <b>${esc(r.size)}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`
+      ${formHtml('size')}${history('size', rows('size'), r => [`${esc(r.category || 'ของ')}: <b>${esc(r.size || '–')}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`
     : `${formHtml('note')}${history('note', notes, r => [`${esc(r.title || r.detail)}<small>${esc(r.title ? r.detail : '')}</small>`, th(r.date)])}`;
   $('#view').innerHTML = seg + body;
 }
