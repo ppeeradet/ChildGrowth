@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '4';
+const VERSION = '5';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,8 +39,10 @@ const COVERS = {
   'รวม 6 โรค (DTaP-IPV-Hib-HB) เข็ม 2': ['DTP-HB เข็ม 2', 'โปลิโอ (OPV) ครั้ง 2', 'โปลิโอชนิดฉีด (IPV)'],
   'รวม 6 โรค (DTaP-IPV-Hib-HB) เข็ม 3': ['DTP-HB เข็ม 3', 'โปลิโอ (OPV) ครั้ง 3'],
   'รวม DTaP-โปลิโอ-Hib เข็ม 4': ['DTP กระตุ้น เข็ม 4', 'โปลิโอ (OPV) ครั้ง 4'],
-  'รวม DTaP-โปลิโอ กระตุ้น เข็ม 5': ['DTP กระตุ้น เข็ม 5', 'โปลิโอ (OPV) ครั้ง 5']
+  'รวม DTaP-โปลิโอ กระตุ้น เข็ม 5': ['DTP กระตุ้น เข็ม 5', 'โปลิโอ (OPV) ครั้ง 5'],
+  'Tdap (คอตีบ-บาดทะยัก-ไอกรน)': ['คอตีบ-บาดทะยัก (dT)']
 };
+const FLU = 'ไข้หวัดใหญ่ (ประจำปี)';
 const EXTRA_VACCINES = [...Object.keys(COVERS), 'ไข้หวัดใหญ่ (ประจำปี)', 'อีสุกอีใส', 'ตับอักเสบเอ', 'นิวโมคอคคัส (PCV)', 'โรต้า', 'ไข้เลือดออก', 'โควิด-19'];
 const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ...[1, 2].flatMap(n => [[`contact${n}Name`, `ผู้ติดต่อฉุกเฉิน ${n} — ชื่อ`], [`contact${n}Rel`, 'ความสัมพันธ์', 'rel'], [`contact${n}`, 'เบอร์โทร', 'tel']])];
 const RELATIONS = ['พ่อ', 'แม่', 'ปู่', 'ย่า', 'ตา', 'ยาย', 'ลุง', 'ป้า', 'น้า', 'อา', 'พี่', 'ครู'];
@@ -159,13 +161,19 @@ function reminders() {
   const t = today(), out = [];
   for (const [kind, label] of [['vaccine', r => r.vaccine], ['medical', r => r.title]]) {
     for (const r of rows(kind)) {
-      if (!r.next) continue;
+      if (!r.next || r.vaccine === FLU) continue;
       const left = Calc.days(t, r.next);
       // นัดที่เลยแล้วจะหายเมื่อมีรายการใหม่หลังวันนัด
       const done = rows(kind).some(x => x.id !== r.id && x.date >= r.next && (kind === 'vaccine' || x.type === r.type));
       if (done || left < -60 || left > SOON_DAYS) continue;
       out.push({ cls: left < 0 ? 'over' : 'soon', text: label(r), tag: left < 0 ? `เลยนัด ${-left} วัน` : left === 0 ? 'วันนี้' : `อีก ${left} วัน`, tab: kind === 'vaccine' ? 'vaccine' : 'health' });
     }
+  }
+  for (const u of upcoming()) {
+    if (!u.due) continue;
+    const left = Calc.days(t, u.due);
+    if (left > SOON_DAYS) continue;
+    out.push({ cls: left < 0 && u.name === FLU ? 'over' : 'soon', text: `💉 ${u.title}`, tag: left > 0 ? `อีก ${left} วัน` : u.name === FLU ? 'ถึงรอบแล้ว' : 'ถึงช่วงอายุแล้ว', tab: 'vaccine' });
   }
   const g = rows('growth').filter(r => r.height || r.weight).pop();
   if (!g || Calc.days(g.date, t) > MEASURE_DAYS) out.push({ cls: 'soon', text: 'ถึงเวลาวัดน้ำหนักส่วนสูง', tag: g ? `${Calc.days(g.date, t)} วันแล้ว` : 'ยังไม่มี', tab: 'growth' });
@@ -175,6 +183,30 @@ function reminders() {
   const left = Calc.days(t, next);
   if (left <= SOON_DAYS) out.push({ cls: 'ok', text: `🎂 วันเกิดครบ ${next.slice(0, 4) - y} ขวบ`, tag: left ? `อีก ${left} วัน` : 'วันนี้!', tab: 'home' });
   return out;
+}
+const addMonths = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, d)).toISOString().slice(0, 10); };
+// วัคซีนที่ควรฉีดต่อไป คิดจากวันเกิดและประวัติที่บันทึก (ช่วงอายุเป็นเกณฑ์ทั่วไป ให้หมอยืนยัน)
+function upcoming() {
+  const list = rows('vaccine'), b = birth();
+  const last = test => list.filter(test).pop();
+  const out = [];
+  const flu = last(r => r.vaccine === FLU);
+  out.push({ name: FLU, title: 'ไข้หวัดใหญ่', due: flu ? addMonths(flu.date, 12) : today(), hint: `ปีละ 1 ครั้ง${flu ? ' · ล่าสุด ' + th(flu.date) : ''}` });
+  const hpv1 = last(r => r.vaccine === 'HPV เข็ม 1');
+  if (!hpv1) out.push({ name: 'HPV เข็ม 1', title: 'HPV เข็ม 1', due: addMonths(b, 9 * 12), hint: 'อายุ 9–14 ปี ปกติ 2 เข็ม ห่างกัน 6–12 เดือน' });
+  else if (!last(r => r.vaccine === 'HPV เข็ม 2')) out.push({ name: 'HPV เข็ม 2', title: 'HPV เข็ม 2', due: addMonths(hpv1.date, 6), hint: 'หลังเข็ม 1 ประมาณ 6–12 เดือน' });
+  const booster = last(r => /^Tdap|\(dT\)/.test(r.vaccine) && r.date >= addMonths(b, 10 * 12));
+  if (!booster) out.push({ name: 'Tdap (คอตีบ-บาดทะยัก-ไอกรน)', title: 'Tdap หรือ Td กระตุ้น', due: addMonths(b, 11 * 12), hint: 'อายุ 11–12 ปี จากนั้นทุก 10 ปี' });
+  if (!last(r => r.vaccine === 'ไข้เลือดออก')) out.push({ name: 'ไข้เลือดออก', title: 'ไข้เลือดออก (วัคซีนเสริม)', due: null, hint: 'ปรึกษาหมอว่าเหมาะกับน้องหรือไม่' });
+  return out.sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));
+}
+function upcomingCard() {
+  const t = today();
+  return `<div class="card"><h2>📅 ควรฉีดต่อไป</h2><ul>${upcoming().map(u => {
+    const left = u.due && Calc.days(t, u.due);
+    const [cls, tag] = !u.due ? ['none', 'ถามหมอ'] : left <= 0 ? ['soon', 'ถึงช่วงแล้ว'] : left <= SOON_DAYS ? ['soon', `อีก ${left} วัน`] : ['none', th(u.due)];
+    return `<li class="tap" tabindex="0" role="button" data-plan="${esc(u.name)}"><span>${esc(u.title)}<small>${esc(u.hint)}</small></span><span><span class="tag ${cls}">${tag}</span></span></li>`;
+  }).join('')}</ul><div class="hint">แตะรายการเมื่อฉีดแล้วเพื่อบันทึก · ช่วงอายุเป็นเกณฑ์ทั่วไป ให้หมอยืนยันก่อนฉีด</div></div>`;
 }
 function latestSizes() {
   const map = new Map();
@@ -289,7 +321,7 @@ function viewVaccine() {
     <div class="hint">"ยังไม่บันทึก" ไม่ได้แปลว่ายังไม่ฉีด ให้เทียบกับสมุดวัคซีน แล้วแตะเพื่อบันทึก</div>
     <ul>${PLAN.map(([name, when, future]) => { const r = got(name); return `<li class="tap" tabindex="0" role="button" data-plan="${esc(name)}"><span>${esc(name)}<small>${when}</small></span><span><span class="tag ${r ? 'ok' : future ? 'soon' : 'none'}">${r ? '✓ ' + th(r.date) : future ? 'ยังไม่ถึง / รอบันทึก' : 'ยังไม่บันทึก'}</span></span></li>`; }).join('')}</ul></details></div>`;
   const hist = history('vaccine', list, r => [`${esc(r.vaccine)}<small>${esc([r.place, r.brand, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.next ? 'นัด ' + th(r.next) : ''}</small>`]);
-  $('#view').innerHTML = S.editing ? form : plan + form + hist;
+  $('#view').innerHTML = S.editing ? form : upcomingCard() + plan + form + hist;
 }
 
 function sos() {
