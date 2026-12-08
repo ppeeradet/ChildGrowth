@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '5';
+const VERSION = '6';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -313,6 +313,24 @@ function viewGrowth() {
   $('#view').innerHTML = S.editing ? form : tiles() + form + graph + hist;
 }
 
+// รูปเอกสารเก็บใน Sheet ส่วนตัว: img{n}_name และชิ้นส่วน img{n}_00, _01, ... (ขึ้นต้นด้วย ':')
+function docImages() {
+  const p = S.data.profile;
+  return Object.keys(p).map(k => /^img(\d+)_name$/.exec(k)?.[1]).filter(Boolean).sort((a, b) => a - b).map(n => {
+    const parts = Object.keys(p).filter(k => new RegExp(`^img${n}_\\d+$`).test(k)).sort();
+    const src = parts.map(k => String(p[k]).replace(/^:/, '')).join('');
+    return { n, name: String(p[`img${n}_name`]).replace(/^:/, ''), src };
+  }).filter(d => /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(d.src));
+}
+
+function docsCard() {
+  const docs = docImages();
+  if (!docs.length) return '';
+  const open = docs.find(d => d.n === S.doc);
+  return `<div class="card"><h2>📖 สมุดวัคซีน</h2><div class="chips">${docs.map(d => `<button type="button" data-doc="${d.n}" aria-pressed="${S.doc === d.n}">${esc(d.name)}</button>`).join('')}</div>
+    ${open ? `<div class="docbox"><img src="${open.src}" alt="${esc(open.name)}" data-zoom="1" class="${S.zoom ? 'zoom' : ''}"></div><div class="hint">แตะรูปเพื่อ${S.zoom ? 'ย่อ' : 'ขยาย'} · แตะชื่อปุ่มอีกครั้งเพื่อปิด</div>` : ''}</div>`;
+}
+
 function viewVaccine() {
   const list = rows('vaccine'), form = formHtml('vaccine');
   const got = name => list.filter(r => r.vaccine === name || COVERS[r.vaccine]?.includes(name)).pop();
@@ -321,7 +339,7 @@ function viewVaccine() {
     <div class="hint">"ยังไม่บันทึก" ไม่ได้แปลว่ายังไม่ฉีด ให้เทียบกับสมุดวัคซีน แล้วแตะเพื่อบันทึก</div>
     <ul>${PLAN.map(([name, when, future]) => { const r = got(name); return `<li class="tap" tabindex="0" role="button" data-plan="${esc(name)}"><span>${esc(name)}<small>${when}</small></span><span><span class="tag ${r ? 'ok' : future ? 'soon' : 'none'}">${r ? '✓ ' + th(r.date) : future ? 'ยังไม่ถึง / รอบันทึก' : 'ยังไม่บันทึก'}</span></span></li>`; }).join('')}</ul></details></div>`;
   const hist = history('vaccine', list, r => [`${esc(r.vaccine)}<small>${esc([r.place, r.brand, r.note].filter(Boolean).join(' · '))}</small>`, `${th(r.date)}<small>${r.next ? 'นัด ' + th(r.next) : ''}</small>`]);
-  $('#view').innerHTML = S.editing ? form : upcomingCard() + plan + form + hist;
+  $('#view').innerHTML = S.editing ? form : docsCard() + upcomingCard() + plan + form + hist;
 }
 
 function sos() {
@@ -430,7 +448,7 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -450,6 +468,8 @@ document.addEventListener('click', e => {
     S.tab = 'size'; S.editing = null; S.prefill = { kind: 'size', row: { category: last.category, brand: last.brand } }; render(); $('#form').scrollIntoView();
   }
   else if (d.tip) $('#tip').textContent = d.tip;
+  else if (d.doc) { S.doc = S.doc === d.doc ? null : d.doc; S.zoom = false; redraw(); }
+  else if (d.zoom) { S.zoom = !S.zoom; redraw(); }
   else if (t.id === 'more') { S.shown += 40; redraw(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('li.tap')) e.target.click(); });
