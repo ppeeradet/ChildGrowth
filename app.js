@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '7';
+const VERSION = '8';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -326,15 +326,15 @@ function docImages() {
   return Object.keys(p).map(k => /^img(\d+)_name$/.exec(k)?.[1]).filter(Boolean).sort((a, b) => a - b).map(n => {
     const parts = Object.keys(p).filter(k => new RegExp(`^img${n}_\\d+$`).test(k)).sort();
     const src = parts.map(k => String(p[k]).replace(/^:/, '')).join('');
-    return { n, name: String(p[`img${n}_name`]).replace(/^:/, ''), src };
+    return { n, name: String(p[`img${n}_name`]).replace(/^:/, ''), tab: String(p[`img${n}_tab`] || 'vaccine').replace(/^:/, ''), src };
   }).filter(d => /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(d.src));
 }
 
-function docsCard() {
-  const docs = docImages();
+function docsCard(tab = 'vaccine', title = '📖 สมุดวัคซีน') {
+  const docs = docImages().filter(d => d.tab === tab);
   if (!docs.length) return '';
   const open = docs.find(d => d.n === S.doc);
-  return `<div class="card"><h2>📖 สมุดวัคซีน</h2><div class="chips">${docs.map(d => `<button type="button" data-doc="${d.n}" aria-pressed="${S.doc === d.n}">${esc(d.name)}</button>`).join('')}</div>
+  return `<div class="card"><h2>${title}</h2><div class="chips">${docs.map(d => `<button type="button" data-doc="${d.n}" aria-pressed="${S.doc === d.n}">${esc(d.name)}</button>`).join('')}</div>
     ${open ? `<div class="docbox"><img src="${open.src}" alt="${esc(open.name)}" data-zoom="1" class="${S.zoom ? 'zoom' : ''}"></div><div class="hint">แตะรูปเพื่อ${S.zoom ? 'ย่อ' : 'ขยาย'} · แตะชื่อปุ่มอีกครั้งเพื่อปิด</div>` : ''}</div>`;
 }
 
@@ -467,7 +467,7 @@ function viewIns() {
   const form = `<form class="card" id="insf" novalidate><h2>${old ? '✏️ แก้ไขกรมธรรม์' : '➕ เพิ่มกรมธรรม์'}</h2>
     ${INS_FIELDS().map(f => field(f, old?.[f[0]] ?? '')).join('')}<button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
     ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="insCancel">ยกเลิก</button><button type="button" id="insRemove" class="danger">ลบกรมธรรม์นี้</button></div>' : ''}</form>`;
-  $('#view').innerHTML = old ? form : list.map(policyCard).join('') + form;
+  $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + list.map(policyCard).join('') + form;
   const f = $('#insf');
   f.querySelectorAll('select').forEach(sel => sel.onchange = () => { $('#' + sel.id + '_o').hidden = sel.value !== OTHER; });
   const send = async (work, msg) => {
