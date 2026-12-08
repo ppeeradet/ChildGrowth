@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '8';
+const VERSION = '9';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -462,12 +462,20 @@ async function saveKeys(profile) {
   if (fresh) await api('saveProfile', { profile });
 }
 
+// ตารางเปรียบเทียบ: key insCompare ใน Sheet บรรทัดละ 1 แถว คั่นช่องด้วย | แถวแรกเป็นหัวตาราง
+function compareCard() {
+  const lines = String(S.data.profile.insCompare || '').split('\n').filter(l => l.includes('|')).map(l => l.split('|'));
+  if (lines.length < 2) return '';
+  const row = (cells, tag) => `<tr>${cells.map(c => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
+  return `<div class="card"><h2>⚖️ สรุปผลประโยชน์ (บาท)</h2><div class="cmp"><table>${row(lines[0], 'th')}${lines.slice(1).map(l => row(l, 'td')).join('')}</table></div><div class="hint">++ = ยังมีวงเงินหมวดอื่นแยกต่างหาก · ค่ารักษาเบิกรวมกันได้ไม่เกินที่จ่ายจริง</div></div>`;
+}
+
 function viewIns() {
   const list = policies(), old = list.find(x => x.n === S.ins);
   const form = `<form class="card" id="insf" novalidate><h2>${old ? '✏️ แก้ไขกรมธรรม์' : '➕ เพิ่มกรมธรรม์'}</h2>
     ${INS_FIELDS().map(f => field(f, old?.[f[0]] ?? '')).join('')}<button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึก'}</button>
     ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="insCancel">ยกเลิก</button><button type="button" id="insRemove" class="danger">ลบกรมธรรม์นี้</button></div>' : ''}</form>`;
-  $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + list.map(policyCard).join('') + form;
+  $('#view').innerHTML = old ? form : docsCard('ins', '🪪 บัตรและเอกสารประกัน') + compareCard() + list.map(policyCard).join('') + form;
   const f = $('#insf');
   f.querySelectorAll('select').forEach(sel => sel.onchange = () => { $('#' + sel.id + '_o').hidden = sel.value !== OTHER; });
   const send = async (work, msg) => {
