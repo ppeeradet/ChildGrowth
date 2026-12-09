@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '24';
+const VERSION = '25';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -431,11 +431,14 @@ function doctorCards() {
   const item = (label, html) => html ? `<dt>${label}</dt><dd>${html}</dd>` : '';
   const lines = v => esc(v).replace(/\n/g, '<br>');
   const list = doctors();
+  // ลิงก์ในช่องอื่นๆ แตะเปิดได้ (เฉพาะ http/https) แสดงเป็นชื่อสั้นๆ แทน URL ยาว
+  const site = u => /facebook\.com|fb\.com|fb\.me/.test(u) ? 'เปิด Facebook' : /lin\.ee|line\.me/.test(u) ? 'เปิด LINE' : /maps\.|\/maps/.test(u) ? 'เปิดแผนที่' : 'เปิดลิงก์';
+  const linked = v => lines(v).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${site(u)} ↗</a>`);
   // รูปแพทย์ใช้ที่เก็บเดียวกับรูปเอกสาร โดย img{n}_tab = dr{เลขแพทย์}
   const photos = docImages();
   const photo = x => { const d = photos.find(i => i.tab === 'dr' + x.n); return d ? `<img class="drphoto" src="${d.src}" alt="รูป ${esc(x.name || 'แพทย์')}">` : ''; };
   return list.map(x => `<div class="card ins">${photo(x)}<h2>👩‍⚕️ ${esc(x.name || 'แพทย์')}</h2><div class="hint">${esc([x.dept, x.hospital].filter(Boolean).join(' · '))}</div>
-    <dl>${item('โทร', x.tel && phone(x.tel))}${item('ออกตรวจ', lines(x.schedule))}${item('อื่นๆ', lines(x.note))}</dl>
+    <dl>${item('โทร', x.tel && phone(x.tel))}${item('ออกตรวจ', lines(x.schedule))}${item('อื่นๆ', linked(x.note))}</dl>
     <button type="button" class="link" data-dr="${x.n}">✏️ แก้ไข</button></div>`).join('')
     + `<div class="card"><details><summary>➕ เพิ่มบันทึกแพทย์</summary>${doctorForm()}</details></div>`;
 }
