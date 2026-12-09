@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '29';
+const VERSION = '30';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,7 +62,7 @@ const EXTRA_VACCINES = [...Object.keys(COVERS), 'ไข้หวัดใหญ�
 const PROFILE = [['fullName', 'ชื่อ-นามสกุล'], ['nickname', 'ชื่อเล่น'], ['birth', 'วันเกิด', 'date'], ['bloodType', 'หมู่เลือด'], ['drugAllergy', 'แพ้ยา'], ['foodAllergy', 'แพ้อาหาร / อื่นๆ'], ['disease', 'โรคประจำตัว'], ['hospital', 'โรงพยาบาลประจำ'], ['hn', 'เลขประจำตัวผู้ป่วย (HN)'], ...[1, 2].flatMap(n => [[`contact${n}Name`, `ผู้ติดต่อฉุกเฉิน ${n} — ชื่อ`], [`contact${n}Rel`, 'ความสัมพันธ์', 'rel'], [`contact${n}`, 'เบอร์โทร', 'tel']])];
 const RELATIONS = ['พ่อ', 'แม่', 'ปู่', 'ย่า', 'ตา', 'ยาย', 'ลุง', 'ป้า', 'น้า', 'อา', 'พี่', 'ครู'];
 
-const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', medType: '', log: 'size', group: 'รวม', test: '', dirty: false, synced: null, editing: null, prefill: null, busy: false, shown: 10 };
+const S = { cfg: store.get('cfg'), data: store.get('data'), tab: 'home', metric: 'height', range: 'recent', view: 'chart', medType: '', log: 'size', group: 'รวม', test: '', dirty: false, synced: null, editing: null, prefill: null, busy: false, shown: 10, trows: 5 };
 const theme = () => store.get('theme') === 'blue' ? 'blue' : 'pink';
 function applyTheme() {
   document.documentElement.dataset.theme = theme();
@@ -93,7 +93,7 @@ function goBack() {
   S.editing = null; S.ins = null; S.dr = null; S.cat = null; S.prefill = null;
   render(); scrollTo(0, S.backY || 0);
 }
-function go(tab) { if (tab === 'settings' && S.tab !== 'settings') { S.from = S.tab; S.backY = scrollY; } S.test = ''; S.cat = null; S.ins = null; S.dr = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
+function go(tab) { if (tab === 'settings' && S.tab !== 'settings') { S.from = S.tab; S.backY = scrollY; } S.test = ''; S.cat = null; S.ins = null; S.dr = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; S.trows = 5; render(); scrollTo(0, 0); }
 
 /* ---------- ฟอร์มกลาง: เพิ่ม/แก้/ลบ ใช้ร่วมกันทุกประเภท ---------- */
 function field(f, v) {
@@ -348,7 +348,7 @@ function criteria(metric, point) {
 function pctTable() {
   const metric = S.metric, pts = points(metric).reverse();
   if (!pts.length) return '<div class="hint">ยังไม่มีข้อมูล</div>';
-  const body = pts.slice(0, S.shown).map(point => {
+  const body = pts.slice(0, S.trows).map(point => {
     const a = Calc.age(birth(), point.date), p = Calc.lms(metric, point.mo);
     const first = `<td>${a.y} ปี ${a.m} ด.${a.y || a.m ? '' : ` ${a.d} วัน`}<small>${th(point.date)}</small></td>`;
     if (!p) return `<tr>${first}<td><b>${short(point.v.toFixed(2))}</b></td><td>–</td><td>–<small>ไม่มีเกณฑ์อายุนี้</small></td></tr>`;
@@ -360,7 +360,7 @@ function pctTable() {
       <td><span class="val" style="${zoneStyle(zone)}">${pct(metric, point)}</span><small>${zone[r < 50 ? 2 : 3]}</small>${label ? `<small class="${label === 'สมส่วน' ? 'lbl-ok' : 'lbl-bad'}">${label}</small>` : ''}</td></tr>`;
   }).join('');
   const legend = ZONES.map(z => `<span class="val" style="${zoneStyle(z)}">${z[2] === z[3] ? z[2] : z[0] === 50 ? '&lt;P3 · &gt;P97' : `${z[2]} · ${z[3].slice(1)}`}</span>`).join('');
-  return `<table class="gt"><thead><tr><th>อายุ / วันที่</th><th>${UNITS[metric]}<small>ต่างจาก P50</small></th><th>P50<small>P3–P97</small></th><th>เปอร์เซ็นไทล์</th></tr></thead><tbody>${body}</tbody></table>${pts.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : ''}
+  return `<table class="gt"><thead><tr><th>อายุ / วันที่</th><th>${UNITS[metric]}<small>ต่างจาก P50</small></th><th>P50<small>P3–P97</small></th><th>เปอร์เซ็นไทล์</th></tr></thead><tbody>${body}</tbody></table>${pts.length > S.trows ? `<button type="button" class="link" data-trows>ดูเพิ่ม (เหลือ ${pts.length - S.trows})</button>` : ''}
     <div class="legend2" style="margin-top:8px">${legend}</div>
     ${criteria(metric, pts[0])}
     <div class="hint">สีบอกตำแหน่งเทียบเส้นกราฟ · คำประเมินใช้เกณฑ์ SD ของ WHO เด็กหญิง (ไม่ใช่เกณฑ์กรมอนามัยไทย) · ไม่ใช่การวินิจฉัย</div>`;
@@ -963,7 +963,7 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-dr],[data-paid],[data-group],[data-cat],[data-test],[data-wide],[data-add],[data-back],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-dr],[data-paid],[data-group],[data-cat],[data-test],[data-wide],[data-add],[data-trows],[data-back],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -973,7 +973,7 @@ document.addEventListener('click', e => {
   else if (d.go) { if (d.logTo) S.log = d.logTo; go(d.go); }
   else if ('back' in d) goBack();
   else if (d.edit) { S.backY = scrollY; S.editing = { kind: d.edit, row: S.data[d.edit].find(r => r.id === d.id) }; render(); scrollTo(0, 0); }
-  else if (d.metric) { S.metric = d.metric; redraw(); }
+  else if (d.metric) { S.metric = d.metric; S.trows = 5; redraw(); }
   else if (d.range) { S.range = d.range; redraw(); }
   else if (d.view) { S.view = d.view; redraw(); }
   else if (d.med !== undefined) { S.medType = d.med; redraw(); }
@@ -989,6 +989,7 @@ document.addEventListener('click', e => {
   else if (d.ins) { S.backY = scrollY; S.ins = d.ins; render(); scrollTo(0, 0); }
   else if (d.dr) { S.backY = scrollY; S.dr = d.dr; render(); scrollTo(0, 0); }
   else if (d.paid) markPaid(t);
+  else if ('trows' in d) { S.trows += 5; redraw(); }
   // แตะช่องส่วนสูง/น้ำหนัก: ไปฟอร์มเพิ่มและวางเคอร์เซอร์ที่ช่องนั้น (focus ต้องอยู่ในจังหวะแตะ iPhone จึงเปิดแป้นพิมพ์)
   else if (d.add) { go('growth'); $('#form').scrollIntoView(); $('#f_' + d.add).focus({ preventScroll: true }); }
   else if (d.cat) { S.cat = d.cat; S.backY = scrollY; render(); scrollTo(0, 0); }
