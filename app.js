@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '27';
+const VERSION = '28';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -90,10 +90,10 @@ function toast(msg) {
 const BACK = '<button type="button" class="back" data-back>‹ ย้อนกลับ</button>';
 function goBack() {
   if (S.tab === 'settings') S.tab = S.from || 'home';
-  S.editing = null; S.ins = null; S.dr = null; S.prefill = null;
+  S.editing = null; S.ins = null; S.dr = null; S.cat = null; S.prefill = null;
   render(); scrollTo(0, S.backY || 0);
 }
-function go(tab) { if (tab === 'settings' && S.tab !== 'settings') { S.from = S.tab; S.backY = scrollY; } S.test = ''; S.ins = null; S.dr = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
+function go(tab) { if (tab === 'settings' && S.tab !== 'settings') { S.from = S.tab; S.backY = scrollY; } S.test = ''; S.cat = null; S.ins = null; S.dr = null; S.tab = tab; S.editing = null; S.prefill = null; S.shown = 10; render(); scrollTo(0, 0); }
 
 /* ---------- ฟอร์มกลาง: เพิ่ม/แก้/ลบ ใช้ร่วมกันทุกประเภท ---------- */
 function field(f, v) {
@@ -510,19 +510,70 @@ function viewSize() {
 }
 
 /* ---------- แล็บ: 1 ค่า = 1 แถว ---------- */
-// [ชื่อรายการ, หน่วย, หมวด] — ไม่ฝังช่วงอ้างอิงในโค้ด: ของเด็กต่างตามอายุและแล็บ ต้องกรอกจากใบผลจริง
+// [ชื่อรายการ, หน่วย, หมวดตั้งต้น] — ไม่ฝังช่วงอ้างอิงในโค้ด: ของเด็กต่างตามอายุและแล็บ ต้องกรอกจากใบผลจริง
+// หมวดตั้งต้นมีแค่ ไขมัน น้ำตาล ที่เหลืออยู่ "อื่นๆ" จนกว่าผู้ใช้จะสร้างหมวดเอง
+const FIXED_GROUPS = ['ไขมัน', 'น้ำตาล'];
 const TESTS = [
   ['Cholesterol', 'mg/dL', 'ไขมัน'], ['LDL-c', 'mg/dL', 'ไขมัน'], ['HDL-c', 'mg/dL', 'ไขมัน'], ['Triglyceride', 'mg/dL', 'ไขมัน'], ['VLDL-c', 'mg/dL', 'ไขมัน'],
   ['Glucose', 'mg/dL', 'น้ำตาล'], ['HbA1c', '%', 'น้ำตาล'],
-  ['Hb', 'g/dL', 'เม็ดเลือด'], ['Hct', '%', 'เม็ดเลือด'], ['RBC', '10^6/µL', 'เม็ดเลือด'], ['MCV', 'fL', 'เม็ดเลือด'], ['MCH', 'pg', 'เม็ดเลือด'], ['MCHC', 'g/dL', 'เม็ดเลือด'], ['RDW-CV', '%', 'เม็ดเลือด'], ['WBC', '/µL', 'เม็ดเลือด'], ['PLT', '10^3/µL', 'เม็ดเลือด'],
-  ['Ferritin', 'ng/mL', 'ธาตุเหล็ก'], ['Serum iron', 'µg/dL', 'ธาตุเหล็ก'], ['TIBC', 'µg/dL', 'ธาตุเหล็ก'], ['Transferrin sat', '%', 'ธาตุเหล็ก'],
-  ['AST', 'U/L', 'ตับ ไต'], ['ALT', 'U/L', 'ตับ ไต'], ['ALP', 'U/L', 'ตับ ไต'], ['Albumin', 'g/dL', 'ตับ ไต'], ['Total bilirubin', 'mg/dL', 'ตับ ไต'], ['BUN', 'mg/dL', 'ตับ ไต'], ['Creatinine', 'mg/dL', 'ตับ ไต'], ['eGFR', 'mL/min', 'ตับ ไต'], ['Uric acid', 'mg/dL', 'ตับ ไต']
+  ['Hb', 'g/dL'], ['Hct', '%'], ['RBC', '10^6/µL'], ['MCV', 'fL'], ['MCH', 'pg'], ['MCHC', 'g/dL'], ['RDW-CV', '%'], ['WBC', '/µL'], ['PLT', '10^3/µL'],
+  ['Ferritin', 'ng/mL'], ['Serum iron', 'µg/dL'], ['TIBC', 'µg/dL'], ['Transferrin sat', '%'],
+  ['AST', 'U/L'], ['ALT', 'U/L'], ['ALP', 'U/L'], ['Albumin', 'g/dL'], ['Total bilirubin', 'mg/dL'], ['BUN', 'mg/dL'], ['Creatinine', 'mg/dL'], ['eGFR', 'mL/min'], ['Uric acid', 'mg/dL']
 ];
 const ALL = 'รวม';
 // เว็บใหม่กว่า Apps Script ที่ Deploy ไว้: ข้อมูลจะไม่มี lab
 const labReady = () => Array.isArray(S.data.lab);
 const has = v => v !== '' && v != null;
-const groupOf = test => TESTS.find(t => t[0] === test)?.[2] || OTHER;
+const groupOf = test => TESTS.find(t => t[0] === test)?.[2] || labGroups().find(g => g.tests.includes(test))?.name || OTHER;
+// หมวดที่สร้างเอง: แท็บข้อมูลส่วนตัว key labg{n}_name และ labg{n}_tests (บรรทัดละรายการ)
+const labGroups = () => Object.keys(S.data.profile)
+  .map(k => k.match(/^labg(\d+)_name$/)?.[1]).filter(n => n && S.data.profile[`labg${n}_name`])
+  .sort((a, b) => a - b)
+  .map(n => ({ n, name: String(S.data.profile[`labg${n}_name`]), tests: String(S.data.profile[`labg${n}_tests`] || '').split('\n').filter(Boolean) }));
+const allTests = () => uniq([...TESTS.map(t => t[0]), ...labGroups().flatMap(g => g.tests), ...rows('lab').map(r => r.test)]);
+const testsIn = group => allTests().filter(n => groupOf(n) === group);
+
+function groupForm(old) {
+  // เลือกได้เฉพาะรายการที่ยังอยู่ "อื่นๆ" และของหมวดนี้เอง
+  const pick = allTests().filter(n => groupOf(n) === OTHER || old?.tests.includes(n));
+  return `<form class="card" id="catf" novalidate>${BACK}<h2>${old ? '✏️ แก้หมวด' : '➕ เพิ่มหมวด'}</h2>
+    ${field(['catname', 'ชื่อหมวด'], old?.name || '')}
+    <div class="hint">ติ๊กรายการที่จะอยู่ในหมวดนี้</div>
+    <div class="picks">${pick.map(n => `<label><input type="checkbox" value="${esc(n)}"${old?.tests.includes(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')}</div>
+    ${field(['catnew', 'รายการใหม่ (คั่นด้วย , )'], '')}
+    <button class="primary">${old ? 'บันทึกการแก้ไข' : 'บันทึกหมวด'}</button>
+    ${old ? '<div class="row" style="margin-top:10px"><button type="button" id="catRemove" class="danger">ลบหมวดนี้</button></div><div class="hint">ลบหมวดแล้วผลตรวจไม่หาย รายการจะกลับไปอยู่ "อื่นๆ"</div>' : ''}</form>`;
+}
+function bindGroup(old) {
+  const f = $('#catf');
+  const send = async (profile, group, msg) => {
+    if (S.busy) return;
+    S.busy = true;
+    try { await saveKeys(profile); S.cat = null; S.group = group; S.test = ''; render(); scrollTo(0, 0); toast(msg); }
+    catch (err) { toast('บันทึกไม่สำเร็จ: ' + err.message); }
+    S.busy = false;
+  };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const name = $('#f_catname').value.trim().slice(0, 30);
+    if (!name) return toast('ใส่ชื่อหมวด');
+    if ([ALL, 'รวมทุกค่า', OTHER, ...FIXED_GROUPS, ...labGroups().filter(g => g.n !== old?.n).map(g => g.name)].includes(name)) return toast('มีหมวดชื่อนี้แล้ว');
+    const added = $('#f_catnew').value.split(',').map(x => x.trim().slice(0, 60)).filter(Boolean);
+    const taken = added.find(x => ![OTHER, old?.name].includes(groupOf(x)));
+    if (taken) return toast(`${taken} อยู่หมวด ${groupOf(taken)} แล้ว`);
+    const tests = uniq([...[...f.querySelectorAll('.picks input:checked')].map(i => i.value), ...added]).join('\n');
+    if (!tests) return toast('เลือกหรือพิมพ์รายการอย่างน้อย 1 รายการ');
+    if (tests.length > 1000) return toast('รายการในหมวดนี้ยาวเกินไป แบ่งเป็นหลายหมวด');
+    let n = old?.n;
+    if (!n) for (n = 1; S.data.profile[`labg${n}_name`]; n++);
+    send({ [`labg${n}_name`]: name, [`labg${n}_tests`]: tests }, name, 'บันทึกหมวดแล้ว');
+  };
+  const remove = $('#catRemove');
+  if (remove) remove.onclick = () => {
+    if (!remove.dataset.sure) { remove.dataset.sure = 1; remove.textContent = 'แตะอีกครั้งเพื่อลบ'; return; }
+    send({ [`labg${old.n}_name`]: '', [`labg${old.n}_tests`]: '' }, ALL, 'ลบหมวดแล้ว');
+  };
+}
 const hasRef = r => has(r.low) || has(r.high);
 // ช่วงของใบผลนั้น ถ้าว่างใช้ของครั้งล่าสุดจากแล็บเดียวกัน (และหน่วยเดียวกัน) — ไม่ระบุแล็บ = ไม่ยืม
 const refOf = r => hasRef(r) ? r : r.place ? rows('lab').filter(x => x.test === r.test && x.place === r.place && x.unit === r.unit && hasRef(x)).pop() : undefined;
@@ -602,14 +653,12 @@ const unitFor = test => rows('lab').filter(r => r.test === test).pop()?.unit ?? 
 const panelRow = (name, unit) => `<div class="prow">${name === null ? '<input data-p="test" placeholder="ชื่อรายการ" aria-label="ชื่อรายการ" maxlength="60">' : `<b data-name="${esc(name)}">${esc(name)}</b>`}
   <div class="grid4"><input data-p="value" inputmode="decimal" placeholder="ค่า" aria-label="ค่า ${esc(name || '')}"><input data-p="unit" value="${esc(unit)}" placeholder="หน่วย" aria-label="หน่วย ${esc(name || '')}" autocapitalize="none" maxlength="20"><input data-p="low" inputmode="decimal" placeholder="ต่ำสุด" aria-label="ต่ำสุด ${esc(name || '')}"><input data-p="high" inputmode="decimal" placeholder="สูงสุด" aria-label="สูงสุด ${esc(name || '')}"></div></div>`;
 function labPanel() {
-  const groups = S.group === ALL ? uniq(TESTS.map(t => t[2])) : S.group === OTHER ? [] : [S.group];
-  const extra = uniq(rows('lab').map(r => r.test)).filter(n => groupOf(n) === OTHER && (S.group === ALL || S.group === OTHER));
+  const groups = S.group === ALL ? [...FIXED_GROUPS, ...labGroups().map(g => g.name), OTHER] : [S.group];
   const block = (title, names, open) => `<details class="pgroup"${open ? ' open' : ''}><summary>${esc(title)}</summary>${names.map(n => panelRow(n, unitFor(n))).join('')}</details>`;
   return `<div class="card"><details id="panelBox"><summary>📋 กรอกทั้งใบ</summary><form id="panel" novalidate>
     ${field(['pdate', 'วันที่ตรวจ', 'date'], today())}${field(['pplace', 'แล็บ / รพ.', 'combo', labPlaces()], '')}
     <div class="hint">กรอกเฉพาะรายการที่มีผล · ช่วงอ้างอิงให้ลอกจากใบผล ถ้าเว้นว่างจะใช้ของครั้งล่าสุดจากแล็บเดียวกัน</div>
-    ${groups.map(g => block(g, TESTS.filter(t => t[2] === g).map(t => t[0]), groups.length === 1)).join('')}
-    ${extra.length ? block('รายการที่เคยเพิ่มเอง', extra, S.group === OTHER) : ''}
+    ${groups.map(g => block(g, testsIn(g), groups.length === 1)).join('')}
     <div id="pmore">${panelRow(null, '')}</div><button type="button" class="link" id="addRow">＋ เพิ่มรายการอื่น</button>
     <button class="primary">บันทึกทั้งใบ</button></form></details></div>`;
 }
@@ -655,10 +704,13 @@ function viewLab() {
     $('#view').innerHTML = '<div class="card"><h2>🧪 แล็บ</h2><div>ต้องอัปเดต Apps Script แล้ว <b>Deploy ใหม่</b> ก่อนจึงจะบันทึกผลแล็บได้</div><div class="hint">ถ้า Deploy แล้ว ให้กด ⚙️ > โหลดใหม่</div></div>';
     return;
   }
+  const cat = S.cat && labGroups().find(g => g.n === S.cat);
+  if (S.cat === 'new' || cat) { $('#view').innerHTML = groupForm(cat || null); return bindGroup(cat || null); }
   const all = rows('lab');
-  const groups = uniq([...TESTS.map(t => t[2]), ...all.map(r => groupOf(r.test))]);
+  const mine = labGroups();
+  const groups = [...FIXED_GROUPS, ...mine.map(g => g.name), OTHER];
   if (!groups.includes(S.group)) S.group = ALL;
-  const chips = `<div class="chips">${[ALL, ...groups].map(g => `<button type="button" data-group="${esc(g)}" aria-pressed="${S.group === g}">${esc(g === ALL ? 'รวมทุกค่า' : g)}</button>`).join('')}</div>`;
+  const chips = `<div class="chips">${[ALL, ...groups].map(g => `<button type="button" data-group="${esc(g)}" aria-pressed="${S.group === g}">${esc(g === ALL ? 'รวมทุกค่า' : g)}</button>`).join('')}<button type="button" data-cat="new">＋ หมวด</button></div>`;
   const legend = `<div class="card"><div class="legend2">${val('ok', 'อยู่ในช่วง')} ${val('over', 'นอกช่วง ↑↓')} ${val('none', 'ไม่มีช่วง')}</div>
     <div class="hint">ล่าสุดอยู่ซ้าย · แตะแถวเพื่อดูแนวโน้มและประวัติ · ช่วงอ้างอิงตามใบผล ไม่ใช่การวินิจฉัย</div></div>`;
   let body;
@@ -668,7 +720,8 @@ function viewLab() {
   } else {
     const list = all.filter(r => groupOf(r.test) === S.group);
     const one = list.filter(r => r.test === S.test), last = one.at(-1);
-    body = matrix(S.group, labLines(list)) + (last ? `<div class="card" id="detail"><h2>📈 ${esc(S.test)}${last.unit ? ` (${esc(last.unit)})` : ''}</h2>${labChart(one, last.unit, refOf(last))}</div>
+    const own = mine.find(g => g.name === S.group);
+    body = matrix(S.group, labLines(list)) + (own ? `<button type="button" class="link" data-cat="${own.n}">✏️ แก้หมวด ${esc(own.name)}</button>` : '') + (last ? `<div class="card" id="detail"><h2>📈 ${esc(S.test)}${last.unit ? ` (${esc(last.unit)})` : ''}</h2>${labChart(one, last.unit, refOf(last))}</div>
       ${history('lab', one, r => [`${th(r.date)}<small>${esc([r.place, r.note].filter(Boolean).join(' · '))}</small>`, `${labValue(r)} ${esc(r.unit)}<small>${esc(refText(refOf(r)) || '–')}</small>`])}` : '');
   }
   $('#view').innerHTML = chips + body + labPanel() + formHtml('lab') + legend;
@@ -686,6 +739,7 @@ function csv() {
   blocks.unshift(...table('ข้อมูลของน้อง', PROFILE.map(([k, n]) => [n, p[k]])));
   for (const x of policies()) blocks.push(...table(`ประกัน ${x.company}`, INS_FIELDS().map(([k, n]) => [n, x[k]])));
   for (const x of doctors()) blocks.push(...table(`แพทย์ ${x.name}`, DR_FIELDS.map(([k, n]) => [n, x[k]])));
+  blocks.push(...table('หมวดแล็บที่สร้างเอง', labGroups().map(g => [g.name, g.tests.join(', ')])));
   blocks.push(...table('สรุปผลประโยชน์ประกัน', String(p.insCompare || '').split('\n').filter(Boolean).map(l => l.split('|'))));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + blocks.join('\n\n')], { type: 'text/csv' }));
@@ -875,7 +929,7 @@ function render() {
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-dr],[data-paid],[data-group],[data-test],[data-wide],[data-add],[data-back],#more,#themeBtn,#gear');
+  const t = e.target.closest('[data-go],[data-edit],[data-metric],[data-range],[data-view],[data-med],[data-log],[data-plan],[data-size],[data-tip],[data-doc],[data-zoom],[data-ins],[data-dr],[data-paid],[data-group],[data-cat],[data-test],[data-wide],[data-add],[data-back],#more,#themeBtn,#gear');
   if (!t) return;
   const d = t.dataset;
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
@@ -903,6 +957,7 @@ document.addEventListener('click', e => {
   else if (d.paid) markPaid(t);
   // แตะช่องส่วนสูง/น้ำหนัก: ไปฟอร์มเพิ่มและวางเคอร์เซอร์ที่ช่องนั้น (focus ต้องอยู่ในจังหวะแตะ iPhone จึงเปิดแป้นพิมพ์)
   else if (d.add) { go('growth'); $('#form').scrollIntoView(); $('#f_' + d.add).focus({ preventScroll: true }); }
+  else if (d.cat) { S.cat = d.cat; S.backY = scrollY; render(); scrollTo(0, 0); }
   else if (d.group) { S.group = d.group; S.test = ''; S.shown = 10; redraw(); }
   else if (d.test) { S.group = groupOf(d.test); S.test = d.test; S.shown = 10; redraw(); $('#detail')?.scrollIntoView(); }
   else if (d.wide) { wide.has(d.wide) ? wide.delete(d.wide) : wide.add(d.wide); redraw(); }
