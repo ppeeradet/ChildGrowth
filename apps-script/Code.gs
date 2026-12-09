@@ -7,10 +7,12 @@ var KINDS = {
   vaccine: { tab: 'วัคซีน', cols: ['date', 'vaccine', 'place', 'brand', 'next', 'note'] },
   medical: { tab: 'การแพทย์', cols: ['date', 'type', 'title', 'place', 'treatment', 'cost', 'next', 'note'] },
   size:    { tab: 'ขนาด', cols: ['date', 'category', 'size', 'brand', 'note'] },
-  note:    { tab: 'บันทึกอื่นๆ', cols: ['date', 'category', 'title', 'detail'] }
+  note:    { tab: 'บันทึกอื่นๆ', cols: ['date', 'category', 'title', 'detail'] },
+  lab:     { tab: 'ผลแล็บ', cols: ['date', 'test', 'value', 'unit', 'low', 'high', 'place', 'note'],
+             head: ['วันที่', 'รายการ', 'ค่า', 'หน่วย', 'ต่ำสุด', 'สูงสุด', 'แล็บ/รพ.', 'หมายเหตุ', 'ID'] }
 };
 var DATE_COLS = { date: true, next: true };
-var NUM_COLS = { weight: true, height: true, head: true, cost: true };
+var NUM_COLS = { weight: true, height: true, head: true, cost: true, value: true, low: true, high: true };
 var PROFILE_TAB = 'ข้อมูลส่วนตัว', TRASH_TAB = 'ถังขยะ';
 
 function doPost(e) {
@@ -20,7 +22,7 @@ function doPost(e) {
     var key = PropertiesService.getScriptProperties().getProperty('APP_KEY');
     if (!key || key.length < 12) throw new Error('ยังไม่ได้ตั้ง APP_KEY (อย่างน้อย 12 ตัว) ใน Script properties');
     if (req.key !== key) { Utilities.sleep(1500); throw new Error('รหัสไม่ถูกต้อง'); }
-    var actions = { load: null, save: save_, remove: remove_, saveProfile: saveProfile_ };
+    var actions = { load: null, save: save_, saveMany: saveMany_, remove: remove_, saveProfile: saveProfile_ };
     if (!(req.action in actions)) throw new Error('ไม่รู้จักคำสั่ง');
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -36,6 +38,12 @@ function doPost(e) {
 
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name) { var s = ss_().getSheetByName(name); if (!s) throw new Error('ไม่พบแท็บ ' + name); return s; }
+/** แท็บของประเภทที่เพิ่มภายหลังจะสร้างให้เองครั้งแรก แท็บเดิมต้องมีอยู่แล้ว */
+function tab_(k) {
+  var s = ss_().getSheetByName(k.tab);
+  if (!s && k.head) { s = ss_().insertSheet(k.tab); s.appendRow(k.head); }
+  return s || sheet_(k.tab);
+}
 function tz_() { return ss_().getSpreadsheetTimeZone(); }
 function iso_(v) { return v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd') : String(v || ''); }
 /** กันข้อความถูกตีความเป็นสูตร */
@@ -57,7 +65,7 @@ function cell_(col, v) {
 
 /** คอลัมน์สุดท้ายของทุกแท็บคือ ID */
 function rows_(kind) {
-  var k = KINDS[kind], s = sheet_(k.tab), n = s.getLastRow() - 1, w = k.cols.length + 1;
+  var k = KINDS[kind], s = tab_(k), n = s.getLastRow() - 1, w = k.cols.length + 1;
   if (n < 1) return [];
   var values = s.getRange(2, 1, n, w).getValues(), out = [];
   values.forEach(function (r, i) {
@@ -91,11 +99,25 @@ function find_(s, w, id) {
 function save_(req) {
   var k = KINDS[req.kind];
   if (!k) throw new Error('ไม่รู้จักประเภท');
-  var row = req.row || {}, id = String(row.id || '');
+  write_(k, values_(k, req.row || {}));
+}
+
+/** บันทึกหลายแถว (ใบผลแล็บ) — ตรวจครบทุกแถวก่อนเริ่มเขียน */
+function saveMany_(req) {
+  var k = KINDS[req.kind], list = req.rows || [];
+  if (!k) throw new Error('ไม่รู้จักประเภท');
+  if (!list.length || list.length > 60) throw new Error('จำนวนรายการไม่ถูกต้อง');
+  list.map(function (r) { return values_(k, r); }).forEach(function (v) { write_(k, v); });
+}
+
+function values_(k, row) {
+  var id = String(row.id || '');
   if (!/^[\w-]{6,60}$/.test(id)) throw new Error('ID ไม่ถูกต้อง');
-  var values = k.cols.map(function (c) { return cell_(c, row[c]); });
-  values.push(id);
-  var s = sheet_(k.tab), at = find_(s, values.length, id) || s.getLastRow() + 1;
+  return k.cols.map(function (c) { return cell_(c, row[c]); }).concat(id);
+}
+
+function write_(k, values) {
+  var s = tab_(k), at = find_(s, values.length, values[values.length - 1]) || s.getLastRow() + 1;
   if (at > s.getMaxRows()) s.insertRowsAfter(s.getMaxRows(), 20);
   s.getRange(at, 1, 1, values.length).setValues([values]);
   k.cols.forEach(function (c, j) { if (DATE_COLS[c]) s.getRange(at, j + 1).setNumberFormat('dd/mm/yyyy'); });
@@ -105,7 +127,7 @@ function save_(req) {
 function remove_(req) {
   var k = KINDS[req.kind];
   if (!k) throw new Error('ไม่รู้จักประเภท');
-  var s = sheet_(k.tab), w = k.cols.length + 1, at = find_(s, w, String(req.id));
+  var s = tab_(k), w = k.cols.length + 1, at = find_(s, w, String(req.id));
   if (!at) return;
   var trash = ss_().getSheetByName(TRASH_TAB) || ss_().insertSheet(TRASH_TAB);
   trash.appendRow([new Date(), k.tab].concat(s.getRange(at, 1, 1, w).getValues()[0]));

@@ -43,6 +43,7 @@ input.big{font-size:24px;font-weight:700}
 .tile{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:10px 6px;text-align:center}
 .tile b{display:block;font-size:26px;color:var(--acc);font-variant-numeric:tabular-nums;line-height:1.25}
 .tile span{display:block;font-size:12px;color:var(--mute)}
+.tile.tap{cursor:pointer}
 .sizes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .sizes button{text-align:left;background:var(--soft);padding:10px 12px}
 .sizes b{display:block;font-size:22px;overflow-wrap:anywhere}
@@ -77,11 +78,23 @@ button.back{width:auto;margin:0 0 10px;padding:8px 16px}.ins details{margin-top:
 .drphoto{display:block;width:120px;height:160px;object-fit:cover;border-radius:14px;margin:0 auto 10px}
 .count{font-size:13px;color:var(--mute);text-align:right}.count.over{color:#c62828;font-weight:600}
 details>summary{cursor:pointer;color:var(--acc);font-weight:600}
-nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:2px solid var(--line);display:flex;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+.val{display:inline-block;border-radius:8px;padding:2px 6px;font-weight:700;white-space:nowrap}
+.legend2{display:flex;flex-wrap:wrap;gap:6px;font-size:12px}.legend2 .val{font-weight:600}
+.mx{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.mx table{border-collapse:separate;border-spacing:0;min-width:100%;font-size:14px}
+.mx th,.mx td{padding:6px 2px;vertical-align:middle;text-align:right;min-width:64px}.mx td{white-space:nowrap}
+.mx th{white-space:nowrap}.mx th small{white-space:normal}.val.none{background:#e7e7ea;color:#55555e}
+.mx th:first-child,.mx td:first-child{width:112px;min-width:112px;max-width:112px;text-align:left;position:sticky;left:0;z-index:1;background:var(--card);white-space:normal;overflow-wrap:anywhere;border-right:2px solid var(--line);padding-right:6px}
+.mx th small,.mx td small{display:block;font-size:11px;font-weight:400;line-height:1.35}.mx th small{max-width:76px;margin-left:auto;overflow-wrap:anywhere}.mx .val{padding:1px 5px;font-weight:600}.mx tr.tap{cursor:pointer}.mx td.older{text-align:center;color:var(--mute)}
+@media (max-width:360px){.mx table{font-size:13px}.mx th,.mx td{min-width:52px;padding:6px 1px}.mx th:first-child,.mx td:first-child{width:90px;min-width:90px;max-width:90px;padding-right:4px}.mx th{white-space:normal}.mx th small{max-width:56px}.mx .val{padding:1px 3px}nav button{font-size:11px}}
+.prow{border-top:2px dotted var(--line);padding:8px 0}.prow b{display:block;font-size:14px;margin-bottom:4px}.prow>input{margin-bottom:4px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.grid4 input,.prow>input{padding:8px 6px}
+.pgroup{margin-top:10px}
+nav{position:fixed;z-index:5;left:0;right:0;bottom:0;background:var(--card);border-top:2px solid var(--line);display:flex;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
 nav button{flex:1;border:0;background:none;padding:6px 0;font-size:12px;color:var(--mute);border-radius:14px}
 nav button i{display:block;font-style:normal;font-size:22px}
 nav button[aria-pressed=true]{background:var(--soft);color:var(--acc)}
-#toast{position:fixed;left:14px;right:14px;bottom:calc(82px + env(safe-area-inset-bottom));max-width:490px;margin:0 auto;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px}
+#toast{position:fixed;z-index:6;left:14px;right:14px;bottom:calc(82px + env(safe-area-inset-bottom));max-width:490px;margin:0 auto;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px}
 #toast[hidden]{display:none}
 </style>
 </head>
@@ -95,8 +108,8 @@ nav button[aria-pressed=true]{background:var(--soft);color:var(--acc)}
 <main id="view" aria-live="polite"></main>
 <div id="toast" hidden role="status"></div>
 <nav id="nav"></nav>
-<script src="who.js?v=26"></script>
-<script src="calc.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="who.js?v=27"></script>
+<script src="calc.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
