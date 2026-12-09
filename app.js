@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '30';
+const VERSION = '31';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -531,6 +531,13 @@ function viewHealth() {
   bindDoctor();
 }
 
+function noteCards(list) {
+  if (!list.length) return '<div class="card"><h2>ประวัติ</h2><div class="hint">ยังไม่มีรายการ</div></div>';
+  const items = [...list].reverse().slice(0, S.shown);
+  return `<div class="hint" style="margin:0 4px 8px">บันทึกทั้งหมด ${list.length} รายการ · ใหม่สุดอยู่บน</div>` + items.map(r => `<div class="card note"><h2>📝 ${esc(r.title || 'บันทึก')}</h2>${r.date ? `<div class="hint" style="margin:0 0 6px">${th(r.date)}</div>` : ''}${r.detail ? `<div class="nbody">${esc(r.detail)}</div>` : ''}<button type="button" class="editbtn" data-edit="note" data-id="${esc(r.id)}">✏️ แก้ไข</button></div>`).join('')
+    + (list.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : '');
+}
+
 function viewSize() {
   if (S.editing) { $('#view').innerHTML = formHtml(S.editing.kind); return; }
   if (S.prefill) S.log = S.prefill.kind;
@@ -539,7 +546,7 @@ function viewSize() {
   const body = S.log === 'size'
     ? `${sizes.length ? `<div class="card"><h2>👕 ขนาดปัจจุบัน</h2>${sizeGrid(sizes)}<div class="hint">สีเหลือง = บันทึกเกิน 6 เดือนแล้ว</div></div>` : ''}
       ${formHtml('size')}${history('size', rows('size'), r => [`${esc(r.category || 'ของ')}: <b>${esc(r.size || '–')}</b><small>${esc([r.brand, r.note].filter(Boolean).join(' · '))}</small>`, th(r.date)])}`
-    : `${formHtml('note')}${history('note', notes, r => [`${esc(r.title || r.detail)}<small>${esc(r.title ? r.detail : '')}</small>`, th(r.date)])}`;
+    : `${formHtml('note')}${noteCards(notes)}`;
   $('#view').innerHTML = seg + body;
 }
 
