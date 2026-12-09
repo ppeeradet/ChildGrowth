@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '25';
+const VERSION = '26';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -431,14 +431,16 @@ function doctorCards() {
   const item = (label, html) => html ? `<dt>${label}</dt><dd>${html}</dd>` : '';
   const lines = v => esc(v).replace(/\n/g, '<br>');
   const list = doctors();
-  // ลิงก์ในช่องอื่นๆ แตะเปิดได้ (เฉพาะ http/https) แสดงเป็นชื่อสั้นๆ แทน URL ยาว
+  // ลิงก์ (เฉพาะ http/https) และเบอร์โทรในข้อความ แตะได้ — ลิงก์แสดงเป็นชื่อสั้นๆ แทน URL ยาว
   const site = u => /facebook\.com|fb\.com|fb\.me/.test(u) ? 'เปิด Facebook' : /lin\.ee|line\.me/.test(u) ? 'เปิด LINE' : /maps\.|\/maps/.test(u) ? 'เปิดแผนที่' : 'เปิดลิงก์';
-  const linked = v => lines(v).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${site(u)} ↗</a>`);
+  const tels = t => t.replace(/(?<![\d-])0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}(?![\d-])/g, n => `<a href="tel:${n.replace(/[- ]/g, '')}">${n}</a>`);
+  // split แบบมีวงเล็บ: ชิ้นเลขคี่คือ URL จึงไม่ไปจับตัวเลขข้างใน URL เป็นเบอร์โทร
+  const linked = v => lines(v).split(/(https?:\/\/[^\s<]+)/).map((t, i) => i % 2 ? `<a href="${t}" target="_blank" rel="noopener">${site(t)} ↗</a>` : tels(t)).join('');
   // รูปแพทย์ใช้ที่เก็บเดียวกับรูปเอกสาร โดย img{n}_tab = dr{เลขแพทย์}
   const photos = docImages();
   const photo = x => { const d = photos.find(i => i.tab === 'dr' + x.n); return d ? `<img class="drphoto" src="${d.src}" alt="รูป ${esc(x.name || 'แพทย์')}">` : ''; };
   return list.map(x => `<div class="card ins">${photo(x)}<h2>👩‍⚕️ ${esc(x.name || 'แพทย์')}</h2><div class="hint">${esc([x.dept, x.hospital].filter(Boolean).join(' · '))}</div>
-    <dl>${item('โทร', x.tel && phone(x.tel))}${item('ออกตรวจ', lines(x.schedule))}${item('อื่นๆ', linked(x.note))}</dl>
+    <dl>${item('โทร', x.tel && phone(x.tel))}${item('ออกตรวจ', linked(x.schedule))}${item('อื่นๆ', linked(x.note))}</dl>
     <button type="button" class="link" data-dr="${x.n}">✏️ แก้ไข</button></div>`).join('')
     + `<div class="card"><details><summary>➕ เพิ่มบันทึกแพทย์</summary>${doctorForm()}</details></div>`;
 }
