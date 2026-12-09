@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '23';
+const VERSION = '24';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -431,7 +431,10 @@ function doctorCards() {
   const item = (label, html) => html ? `<dt>${label}</dt><dd>${html}</dd>` : '';
   const lines = v => esc(v).replace(/\n/g, '<br>');
   const list = doctors();
-  return list.map(x => `<div class="card ins"><h2>👩‍⚕️ ${esc(x.name || 'แพทย์')}</h2><div class="hint">${esc([x.dept, x.hospital].filter(Boolean).join(' · '))}</div>
+  // รูปแพทย์ใช้ที่เก็บเดียวกับรูปเอกสาร โดย img{n}_tab = dr{เลขแพทย์}
+  const photos = docImages();
+  const photo = x => { const d = photos.find(i => i.tab === 'dr' + x.n); return d ? `<img class="drphoto" src="${d.src}" alt="รูป ${esc(x.name || 'แพทย์')}">` : ''; };
+  return list.map(x => `<div class="card ins">${photo(x)}<h2>👩‍⚕️ ${esc(x.name || 'แพทย์')}</h2><div class="hint">${esc([x.dept, x.hospital].filter(Boolean).join(' · '))}</div>
     <dl>${item('โทร', x.tel && phone(x.tel))}${item('ออกตรวจ', lines(x.schedule))}${item('อื่นๆ', lines(x.note))}</dl>
     <button type="button" class="link" data-dr="${x.n}">✏️ แก้ไข</button></div>`).join('')
     + `<div class="card"><details><summary>➕ เพิ่มบันทึกแพทย์</summary>${doctorForm()}</details></div>`;
@@ -466,7 +469,9 @@ function bindDoctor(old) {
   if ($('#drCancel')) $('#drCancel').onclick = () => { S.dr = null; render(); scrollTo(0, 0); };
   if ($('#drRemove')) $('#drRemove').onclick = e => {
     if (!e.target.dataset.sure) { e.target.dataset.sure = '1'; e.target.textContent = 'แตะอีกครั้งเพื่อลบ (กู้ไม่ได้)'; return; }
-    send(() => saveKeys(Object.fromEntries(DR_FIELDS.map(([k]) => [`dr${old.n}_${k}`, '']))), 'ลบแล้ว');
+    // ถอดรูปออกจากช่องนี้ด้วย ไม่ให้ไปโผล่กับแพทย์คนใหม่ที่ใช้เลขเดิม
+    const unlink = docImages().filter(d => d.tab === 'dr' + old.n).map(d => [`img${d.n}_tab`, 'removed']);
+    send(() => saveKeys(Object.fromEntries([...DR_FIELDS.map(([k]) => [`dr${old.n}_${k}`, '']), ...unlink])), 'ลบแล้ว');
   };
 }
 
