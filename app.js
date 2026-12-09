@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '28';
+const VERSION = '29';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -323,13 +323,47 @@ const UNITS = { height: 'ซม.', weight: 'กก.', bmi: 'BMI', head: 'ซม.
 const BANDS = [['3/97%', '#c2185b', [-1.881, 1.881]], ['5/95%', '#f4511e', [-1.645, 1.645]], ['10/90%', '#f9a825', [-1.282, 1.282]], ['25/75%', '#66bb6a', [-0.674, 0.674]], ['50%', '#1b7f3b', [0]]];
 const points = metric => rows('growth').map(r => ({ date: r.date, mo: Calc.months(birth(), r.date), v: metric === 'bmi' ? Calc.bmi(num(r.weight), num(r.height)) : num(r[metric]) })).filter(p => p.v > 0);
 const pct = (metric, p) => { const x = Calc.percentile(metric, p.mo, p.v); return x === null ? '–' : x < 1 ? '<1%' : x > 99 ? '>99%' : Math.round(x) + '%'; };
+// สีในตาราง = ตำแหน่งเปอร์เซ็นไทล์เทียบเส้นกราฟ (ใช้สีชุดเดียวกับ BANDS) จากกลางเกณฑ์ออกไปหาปลาย: [ระยะจาก P50, ลำดับสีใน BANDS, ฝั่งต่ำ, ฝั่งสูง, ตัวอักษร]
+const ZONES = [[25, 4, 'P25–75', 'P25–75', '#fff'], [40, 3, 'P10–25', 'P75–90', '#12301a'], [45, 2, 'P5–10', 'P90–95', '#3a2800'], [47, 1, 'P3–5', 'P95–97', '#000'], [50, 0, 'ต่ำกว่า P3', 'สูงกว่า P97', '#fff']];
+const zoneStyle = z => `background:${BANDS[z[1]][1]};color:${z[4]}`;
+// เกณฑ์ตัดสินของ WHO ใช้ค่า SD (คนละเรื่องกับสี)
+function whoLabel(metric, mo, v, p) {
+  const below = z => v < Calc.atZ(p, z), above = z => v > Calc.atZ(p, z);
+  if (metric === 'height') return below(-3) ? 'เตี้ยมาก' : below(-2) ? 'เตี้ย' : '';
+  if (metric === 'weight') return below(-3) ? 'น้ำหนักน้อยมาก' : below(-2) ? 'น้ำหนักน้อย' : '';
+  if (metric === 'bmi' && mo > 60) return below(-3) ? 'ผอมมาก' : below(-2) ? 'ผอม' : above(2) ? 'อ้วน' : above(1) ? 'น้ำหนักเกิน' : 'สมส่วน';
+  return below(-2) ? 'ต่ำกว่า −2SD' : above(2) ? 'สูงกว่า +2SD' : '';
+}
+function criteria(metric, point) {
+  const p = Calc.lms(metric, point.mo);
+  if (!p) return '';
+  const at = z => nf(Calc.atZ(p, z), 1), unit = metric === 'bmi' ? '' : ' ' + UNITS[metric];
+  const lines = metric === 'height' ? [['เตี้ยมาก', `ต่ำกว่า ${at(-3)}`], ['เตี้ย', `ต่ำกว่า ${at(-2)}`], ['ค่ากลาง (P50)', at(0)]]
+    : metric === 'weight' ? [['น้ำหนักน้อยมาก', `ต่ำกว่า ${at(-3)}`], ['น้ำหนักน้อย', `ต่ำกว่า ${at(-2)}`], ['ค่ากลาง (P50)', at(0)]]
+    : metric === 'bmi' && point.mo > 60 ? [['ผอมมาก', `ต่ำกว่า ${at(-3)}`], ['ผอม', `ต่ำกว่า ${at(-2)}`], ['สมส่วน', `${at(-2)}–${at(1)}`], ['น้ำหนักเกิน', `มากกว่า ${at(1)}`], ['อ้วน', `มากกว่า ${at(2)}`]]
+    : [['ต่ำกว่า −2SD', `ต่ำกว่า ${at(-2)}`], ['ค่ากลาง (P50)', at(0)], ['สูงกว่า +2SD', `มากกว่า ${at(2)}`]];
+  const a = Calc.age(birth(), point.date);
+  return `<div class="crit"><b>เกณฑ์ WHO ที่อายุ ${a.y} ปี ${a.m} ด. (วัดล่าสุด)</b>${lines.map(([n, v]) => `<div><span>${n}</span><span>${v}${unit}</span></div>`).join('')}</div>`;
+}
 function pctTable() {
   const metric = S.metric, pts = points(metric).reverse();
   if (!pts.length) return '<div class="hint">ยังไม่มีข้อมูล</div>';
-  return `<table><thead><tr><th>อายุ / วันที่</th><th>${UNITS[metric]}</th><th>เปอร์เซ็นไทล์</th></tr></thead><tbody>${pts.slice(0, S.shown).map(p => {
-    const a = Calc.age(birth(), p.date);
-    return `<tr><td>${a.y} ปี ${a.m} ด.${a.y || a.m ? '' : ` ${a.d} วัน`}<small>${th(p.date)}</small></td><td>${short(p.v.toFixed(2))}</td><td>${pct(metric, p)}</td></tr>`;
-  }).join('')}</tbody></table>${pts.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : ''}`;
+  const body = pts.slice(0, S.shown).map(point => {
+    const a = Calc.age(birth(), point.date), p = Calc.lms(metric, point.mo);
+    const first = `<td>${a.y} ปี ${a.m} ด.${a.y || a.m ? '' : ` ${a.d} วัน`}<small>${th(point.date)}</small></td>`;
+    if (!p) return `<tr>${first}<td><b>${short(point.v.toFixed(2))}</b></td><td>–</td><td>–<small>ไม่มีเกณฑ์อายุนี้</small></td></tr>`;
+    const x = Calc.percentile(metric, point.mo, point.v), r = Math.round(x);
+    const zone = ZONES.find(z => Math.abs(r - 50) <= z[0]);
+    const diff = point.v - Calc.atZ(p, 0), label = whoLabel(metric, point.mo, point.v, p);
+    return `<tr>${first}<td><b>${short(point.v.toFixed(2))}</b><small>${diff >= 0 ? '+' : '−'}${nf(Math.abs(diff), 1)}</small></td>
+      <td>${nf(Calc.atZ(p, 0), 1)}<small>${nf(Calc.atZ(p, -1.881), 1)}–${nf(Calc.atZ(p, 1.881), 1)}</small></td>
+      <td><span class="val" style="${zoneStyle(zone)}">${pct(metric, point)}</span><small>${zone[r < 50 ? 2 : 3]}</small>${label ? `<small class="${label === 'สมส่วน' ? 'lbl-ok' : 'lbl-bad'}">${label}</small>` : ''}</td></tr>`;
+  }).join('');
+  const legend = ZONES.map(z => `<span class="val" style="${zoneStyle(z)}">${z[2] === z[3] ? z[2] : z[0] === 50 ? '&lt;P3 · &gt;P97' : `${z[2]} · ${z[3].slice(1)}`}</span>`).join('');
+  return `<table class="gt"><thead><tr><th>อายุ / วันที่</th><th>${UNITS[metric]}<small>ต่างจาก P50</small></th><th>P50<small>P3–P97</small></th><th>เปอร์เซ็นไทล์</th></tr></thead><tbody>${body}</tbody></table>${pts.length > S.shown ? '<button type="button" class="link" id="more">ดูเพิ่ม</button>' : ''}
+    <div class="legend2" style="margin-top:8px">${legend}</div>
+    ${criteria(metric, pts[0])}
+    <div class="hint">สีบอกตำแหน่งเทียบเส้นกราฟ · คำประเมินใช้เกณฑ์ SD ของ WHO เด็กหญิง (ไม่ใช่เกณฑ์กรมอนามัยไทย) · ไม่ใช่การวินิจฉัย</div>`;
 }
 function chart() {
   const metric = S.metric, unit = UNITS[metric];
